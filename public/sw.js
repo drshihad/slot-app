@@ -1,5 +1,5 @@
 // Slot service worker: makes the app installable and loads the shell offline.
-const CACHE = "slot-v10";
+const CACHE = "slot-v11";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/qr.js", "/parser.js", "/brain.js", "/config.js", "/manifest.webmanifest", "/icons/icon.svg"];
 
 self.addEventListener("install", (e) => {

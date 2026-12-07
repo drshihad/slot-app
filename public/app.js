@@ -103,6 +103,8 @@ const I18N = {
 Object.assign(I18N.ar, { "points": "نقطة", "stamps": "أختام", "Member": "عضو", "points to": "نقطة للوصول إلى", "unlocks": "يفتح", "Show this code at the desk": "اعرض هذا الرمز عند الاستقبال", "Claim": "استلم", "to go": "متبقية", "Spend your points": "استخدم نقاطك", "Earn {m}× points when you book {days} before {time}.": "اكسب {m}× نقاط عند الحجز أيام {days} قبل {time}.", "Become a member": "كن عضواً", "month": "شهر", "Join": "انضم", "Wallet": "المحفظة", "Top up and get more": "اشحن واحصل على المزيد", "Invite a friend — you both get points": "ادعُ صديقاً — تحصلان كلاكما على نقاط", "Part of Slot Circle — points travel to partner businesses.": "جزء من Slot Circle — نقاطك تعمل لدى الشركاء.", "earn points on every visit": "اكسب نقاطاً مع كل زيارة", "every {n}th visit free": "الزيارة رقم {n} مجاناً", "members get more": "الأعضاء يحصلون على المزيد", "off-peak": "خارج الذروة" });
 Object.assign(I18N.hi, { "points": "पॉइंट", "stamps": "स्टैम्प", "Member": "सदस्य", "points to": "पॉइंट और,", "unlocks": "में मिलेगा", "Show this code at the desk": "यह कोड काउंटर पर दिखाएँ", "Claim": "लें", "to go": "बाकी", "Spend your points": "अपने पॉइंट इस्तेमाल करें", "Earn {m}× points when you book {days} before {time}.": "{days} को {time} से पहले बुक करें और {m}× पॉइंट पाएँ।", "Become a member": "सदस्य बनें", "month": "महीना", "Join": "जुड़ें", "Wallet": "वॉलेट", "Top up and get more": "टॉप-अप करें, ज़्यादा पाएँ", "Invite a friend — you both get points": "दोस्त को बुलाएँ — दोनों को पॉइंट", "Part of Slot Circle — points travel to partner businesses.": "Slot Circle का हिस्सा — पॉइंट पार्टनर दुकानों पर भी चलते हैं।", "earn points on every visit": "हर विज़िट पर पॉइंट कमाएँ", "every {n}th visit free": "हर {n}वीं विज़िट मुफ़्त", "members get more": "सदस्यों को ज़्यादा", "off-peak": "ऑफ़-पीक" });
 
+Object.assign(I18N.ar, { "Hi": "مرحبا", "Book on WhatsApp": "احجز عبر واتساب" });
+Object.assign(I18N.hi || {}, { "Hi": "नमस्ते", "Book on WhatsApp": "WhatsApp पर बुक करें" });
 Object.assign(I18N.ar, { "Send me offers & reminders on WhatsApp": "أرسلوا لي العروض والتذكيرات على واتساب", "Welcome to {name}": "أهلاً بك في {name}", "What would you like to do?": "ماذا تود أن تفعل؟", "Check in": "تسجيل الوصول", "I have a booking": "لدي حجز", "Join VIP list": "انضم لقائمة VIP", "Offers on WhatsApp": "عروض على واتساب", "Book": "احجز", "My next visit": "زيارتي القادمة", "Join {name}'s VIP list": "انضم لقائمة VIP لدى {name}", "First to hear about open slots, offers and birthday treats. On WhatsApp, never spam. Leave any time.": "كن أول من يعرف عن المواعيد المتاحة والعروض وهدايا عيد الميلاد. على واتساب، بدون إزعاج. يمكنك المغادرة في أي وقت.", "Yes, add me": "نعم، أضفني", "You're on the list, {name}!": "أنت في القائمة يا {name}!", "Watch WhatsApp for your first treat.": "ترقّب أول هدية على واتساب.", "WhatsApp number you booked with": "رقم واتساب الذي حجزت به", "I'm here": "لقد وصلت", "No booking found around now for that number. You can book below.": "لا يوجد حجز قريب لهذا الرقم. يمكنك الحجز بالأسفل.", "You're checked in for {time}": "تم تسجيل وصولك لموعد {time}", "Tell {name} I'm here": "أخبر {name} أنني وصلت", "Open my pass": "افتح بطاقتي" });
 Object.assign(I18N.hi, { "Send me offers & reminders on WhatsApp": "मुझे WhatsApp पर ऑफ़र और रिमाइंडर भेजें", "Welcome to {name}": "{name} में आपका स्वागत है", "What would you like to do?": "आप क्या करना चाहेंगे?", "Check in": "चेक इन", "I have a booking": "मेरी बुकिंग है", "Join VIP list": "VIP लिस्ट से जुड़ें", "Offers on WhatsApp": "WhatsApp पर ऑफ़र", "Book": "बुक करें", "My next visit": "मेरी अगली विज़िट", "Join {name}'s VIP list": "{name} की VIP लिस्ट से जुड़ें", "First to hear about open slots, offers and birthday treats. On WhatsApp, never spam. Leave any time.": "खाली स्लॉट, ऑफ़र और जन्मदिन के तोहफ़ों की ख़बर सबसे पहले। WhatsApp पर, कोई स्पैम नहीं। कभी भी छोड़ें।", "Yes, add me": "हाँ, मुझे जोड़ें", "You're on the list, {name}!": "आप लिस्ट में हैं, {name}!", "Watch WhatsApp for your first treat.": "अपने पहले तोहफ़े के लिए WhatsApp देखें।", "WhatsApp number you booked with": "बुकिंग वाला WhatsApp नंबर", "I'm here": "मैं आ गया/गई", "No booking found around now for that number. You can book below.": "इस नंबर पर अभी कोई बुकिंग नहीं मिली। नीचे बुक करें।", "You're checked in for {time}": "{time} के लिए आपका चेक इन हो गया", "Tell {name} I'm here": "{name} को बताएँ कि मैं आ गया/गई", "Open my pass": "मेरा पास खोलें" });
 
@@ -363,6 +365,145 @@ function sheet(html, { onClose } = {}) {
   wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
   wrap.querySelector(".sheet-x").onclick = close;
   return { el: wrap.querySelector(".sheet"), close };
+}
+
+// ---------- WhatsApp preview: the customer's chat, drawn the way WhatsApp draws it ----------
+// ask(text) -> { text, ui } (the assistant's reply)   flow(req) -> next screen of the booking form (see slotFlow in brain.js)
+function waPhone({ title, sub, note, ask, flow, chips = [], start }) {
+  const wrap = document.createElement("div"); wrap.className = "wap-wrap";
+  wrap.innerHTML = `<div class="wap" role="dialog" aria-modal="true" aria-label="WhatsApp preview">
+    <header class="wap-top"><button class="wap-back" aria-label="Close">‹</button><div class="wap-av">${esc(initials(title))}</div>
+      <div class="wap-who"><b>${esc(title)}</b><small id="wap-st">${esc(sub)}</small></div><span class="wap-ic" aria-hidden="true">⋮</span></header>
+    <div class="wap-body" id="wap-body"><div class="wap-day">Today</div><div class="wap-note">${esc(note)}</div></div>
+    <div class="wap-chips" id="wap-chips">${chips.map((q) => `<button type="button" data-q="${esc(q)}" dir="auto">${esc(q)}</button>`).join("")}</div>
+    <form class="wap-in" id="wap-f"><div class="wap-field"><span aria-hidden="true">🙂</span><input id="wap-i" placeholder="Message" autocomplete="off" dir="auto"></div><button class="wap-send" aria-label="Send">➤</button></form>
+    <div id="wap-foot"></div>
+  </div>`;
+  document.body.appendChild(wrap); document.body.style.overflow = "hidden"; requestAnimationFrame(() => wrap.classList.add("open"));
+  const phone = wrap.querySelector(".wap"), body = wrap.querySelector("#wap-body"), input = wrap.querySelector("#wap-i"), st = wrap.querySelector("#wap-st");
+  const close = () => { wrap.classList.remove("open"); document.body.style.overflow = ""; setTimeout(() => wrap.remove(), 220); };
+  wrap.querySelector(".wap-back").onclick = close;
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+  const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  // WhatsApp's own text formatting: *bold* and _italic_
+  const fmt = (t) => esc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/(^|\s)_([^_\n]+)_/g, "$1<i>$2</i>").replace(/\n/g, "<br>");
+  const scroll = () => { body.scrollTop = body.scrollHeight; };
+  const bubble = (cls, html) => { const d = document.createElement("div"); d.className = "wap-msg " + cls; d.setAttribute("dir", "auto"); d.innerHTML = html; body.appendChild(d); scroll(); return d; };
+  const stamp = (out) => `<span class="wap-t">${now()}${out ? ' <i class="wap-tick">✓✓</i>' : ""}</span>`;
+  let busy = false;
+  const send = async (text, shown) => {
+    text = String(text || "").trim(); if (busy || !text) return;
+    bubble("out", `<div class="wap-txt">${fmt(shown || text)}${stamp(true)}</div>`); input.value = ""; busy = true; st.textContent = "typing…";
+    const dots = bubble("in", `<div class="wap-txt"><span class="wap-dots"><i></i><i></i><i></i></span></div>`);
+    try { const out = await ask(text); await new Promise((r) => setTimeout(r, 380)); dots.remove(); render(out); }
+    catch (e) { dots.remove(); bubble("in", `<div class="wap-txt">⚠️ ${esc(errMsg(e))}${stamp()}</div>`); }
+    busy = false; st.textContent = sub;
+  };
+  const render = (out) => {
+    const u = out.ui, txt = `<div class="wap-txt">${fmt(u ? u.body : out.text)}${stamp()}</div>`;
+    if (!u) return bubble("in", txt);
+    const btns = u.type === "buttons" ? u.buttons.map((b) => `<button type="button" class="wap-btn" data-id="${esc(b.id)}" data-t="${esc(b.title)}"><span>↩</span>${esc(b.title)}</button>`).join("")
+      : u.type === "list" ? `<button type="button" class="wap-btn" data-list><span>☰</span>${esc(u.button)}</button>`
+      : u.type === "cta" ? `<button type="button" class="wap-btn" data-url="${esc(u.url)}"><span>↗</span>${esc(u.button)}</button>`
+      : u.type === "flow" ? `<button type="button" class="wap-btn" data-flow><span>▤</span>${esc(u.button)}</button>` : "";
+    const d = bubble("in rich", txt + `<div class="wap-btns">${btns}</div>`);
+    d.querySelectorAll("[data-id]").forEach((b) => b.onclick = () => send(b.dataset.id, b.dataset.t));
+    const lb = d.querySelector("[data-list]"); if (lb) lb.onclick = () => listSheet(u);
+    const ub = d.querySelector("[data-url]"); if (ub) ub.onclick = () => { const url = ub.dataset.url;
+      if (/^https?:\/\//.test(url) && !url.includes("(test")) window.open(url, "_blank", "noopener"); else toast("In a real chat this opens the customer's booking page"); };
+    const fb = d.querySelector("[data-flow]"); if (fb) fb.onclick = () => openFlow();
+  };
+
+  // A list message opens a sheet of choices with radio buttons, then Send — like WhatsApp.
+  const listSheet = (u) => {
+    const ls = document.createElement("div"); ls.className = "wap-list";
+    ls.innerHTML = `<div class="wap-lcard"><div class="wap-lhead"><button type="button" class="wap-lx" aria-label="Close">✕</button><b>${esc(u.button)}</b></div>
+      <div class="wap-lbody">${u.sections.map((s) => `${s.title ? `<div class="wap-lsec">${esc(s.title)}</div>` : ""}${s.rows.map((r) => `<label class="wap-row"><span><b dir="auto">${esc(r.title)}</b>${r.description ? `<small dir="auto">${esc(r.description)}</small>` : ""}</span><input type="radio" name="wr" value="${esc(r.id)}" data-t="${esc(r.title)}"><i></i></label>`).join("")}`).join("")}</div>
+      <div class="wap-lfoot"><button type="button" class="wap-lsend" disabled>Send</button></div></div>`;
+    phone.appendChild(ls); requestAnimationFrame(() => ls.classList.add("open"));
+    const shut = () => { ls.classList.remove("open"); setTimeout(() => ls.remove(), 220); };
+    const go = ls.querySelector(".wap-lsend");
+    ls.querySelectorAll("input").forEach((r) => r.onchange = () => { go.disabled = false; });
+    ls.querySelector(".wap-lx").onclick = shut; ls.onclick = (e) => { if (e.target === ls) shut(); };
+    go.onclick = () => { const r = ls.querySelector("input:checked"); if (!r) return; shut(); send(r.value, r.dataset.t); };
+  };
+
+  // The booking form that opens inside WhatsApp. Draws the same Flow JSON that Meta shows customers.
+  const openFlow = async () => {
+    const fx = document.createElement("div"); fx.className = "wap-flow";
+    fx.innerHTML = `<div class="wfl-top"><button type="button" class="wfl-x" aria-label="Close">✕</button><b id="wfl-title"></b><span aria-hidden="true">⋮</span></div>
+      <div class="wfl-body" id="wfl-body"></div><div class="wfl-foot" id="wfl-foot"></div><div class="wfl-snack" id="wfl-snack"></div>`;
+    phone.appendChild(fx); requestAnimationFrame(() => fx.classList.add("open"));
+    const shut = () => { fx.classList.remove("open"); setTimeout(() => fx.remove(), 250); };
+    fx.querySelector(".wfl-x").onclick = shut;
+    const fb = fx.querySelector("#wfl-body"), ff = fx.querySelector("#wfl-foot"), snackEl = fx.querySelector("#wfl-snack");
+    let screen = null, data = {}, form = {}, trail = [];
+    const snack = (m) => { snackEl.textContent = m; snackEl.classList.add("show"); setTimeout(() => snackEl.classList.remove("show"), 3200); };
+    const bind = (x) => { if (typeof x !== "string") return x; const m = x.match(/^\$\{(data|form)\.(\w+)\}$/); return m ? (m[1] === "data" ? data : form)[m[2]] : x; };
+    const deep = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, x]) => [k, bind(x)]));
+    const go = async (req) => {
+      fx.classList.add("busy");
+      try { const res = await flow(req); if (res.screen !== screen) { trail.push(screen); form = {}; } screen = res.screen; data = res.data || {}; draw(); if (data.error_message) snack(data.error_message); }
+      catch (e) { snack(errMsg(e)); }
+      fx.classList.remove("busy");
+    };
+    const fmtDate = (k) => { try { return new Date(k + "T12:00:00Z").toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }); } catch (e) { return k; } };
+    const cal = (c, el) => { // a month calendar, like the WhatsApp date picker
+      const min = bind(c["min-date"]), max = bind(c["max-date"]), off = new Set(bind(c["unavailable-dates"]) || []);
+      let [y, m] = (form[c.name] || min).split("-").map(Number);
+      const paint = () => {
+        const first = new Date(Date.UTC(y, m - 1, 1)), days = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = first.getUTCDay();
+        const key = (d) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        el.innerHTML = `<div class="wfl-cal"><div class="wfl-cm"><button type="button" data-mv="-1" aria-label="Previous month">‹</button><b>${first.toLocaleDateString([], { month: "long", year: "numeric", timeZone: "UTC" })}</b><button type="button" data-mv="1" aria-label="Next month">›</button></div>
+          <div class="wfl-cg">${["S", "M", "T", "W", "T", "F", "S"].map((d) => `<i>${d}</i>`).join("")}${"<span></span>".repeat(lead)}${Array.from({ length: days }, (_, i) => { const k = key(i + 1), no = k < min || k > max || off.has(k);
+            return `<button type="button" data-k="${k}" class="${form[c.name] === k ? "on" : ""}" ${no ? "disabled" : ""}>${i + 1}</button>`; }).join("")}</div></div>`;
+        el.querySelectorAll("[data-mv]").forEach((b) => b.onclick = () => { m += +b.dataset.mv; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } paint(); });
+        el.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => { form[c.name] = b.dataset.k; draw(); });
+      };
+      paint();
+    };
+    const draw = () => {
+      const def = SLOT_FLOW.screens.find((s) => s.id === screen); if (!def) return;
+      fx.querySelector("#wfl-title").textContent = def.title;
+      const kids = def.layout.children, foot = kids.find((c) => c.type === "Footer");
+      kids.forEach((c) => { if (c["init-value"] !== undefined && form[c.name] === undefined) form[c.name] = bind(c["init-value"]); });
+      fb.innerHTML = "";
+      kids.filter((c) => c.type !== "Footer").forEach((c, i) => {
+        const el = document.createElement("div"); el.className = "wfl-c"; el.setAttribute("dir", "auto");
+        if (c.type === "TextHeading") el.innerHTML = `<h3>${esc(bind(c.text))}</h3>`;
+        else if (c.type === "TextSubheading") el.innerHTML = `<h4>${esc(bind(c.text))}</h4>`;
+        else if (c.type === "TextBody") el.innerHTML = `<p>${esc(bind(c.text)).replace(/\n/g, "<br>")}</p>`;
+        else if (c.type === "Dropdown") { el.innerHTML = `<label class="wfl-f"><small>${esc(bind(c.label))}</small><select><option value="">${esc(bind(c.label))}</option>${(bind(c["data-source"]) || []).map((o) => `<option value="${esc(o.id)}" ${form[c.name] === o.id ? "selected" : ""}>${esc(o.title)}${o.description ? " — " + esc(o.description) : ""}</option>`).join("")}</select></label>`;
+          el.querySelector("select").onchange = (e) => { form[c.name] = e.target.value || undefined; draw(); }; }
+        else if (c.type === "DatePicker") { el.innerHTML = `<button type="button" class="wfl-f wfl-date"><small>${esc(bind(c.label))}</small><span>${form[c.name] ? esc(fmtDate(form[c.name])) : "&nbsp;"}</span><i>📅</i></button><div class="wfl-calwrap"></div>`;
+          const cw = el.querySelector(".wfl-calwrap"); el.querySelector(".wfl-date").onclick = () => { if (cw.innerHTML) cw.innerHTML = ""; else cal(c, cw); };
+          if (!form[c.name]) cal(c, cw); }
+        else if (c.type === "RadioButtonsGroup") { el.innerHTML = `<div class="wfl-lbl">${esc(bind(c.label))}</div><div class="wfl-radios">${(bind(c["data-source"]) || []).map((o) => `<label class="wfl-r"><span>${esc(o.title)}</span><input type="radio" name="${esc(c.name)}" value="${esc(o.id)}" ${form[c.name] === o.id ? "checked" : ""}><i></i></label>`).join("")}</div>`;
+          el.querySelectorAll("input").forEach((r) => r.onchange = () => { form[c.name] = r.value; paintFoot(); }); }
+        else if (c.type === "TextInput") { el.innerHTML = `<label class="wfl-f"><small>${esc(bind(c.label))}</small><input value="${esc(form[c.name] || "")}" autocomplete="name"></label>`;
+          el.querySelector("input").oninput = (e) => { form[c.name] = e.target.value; paintFoot(); }; }
+        else if (c.type === "OptIn") { el.innerHTML = `<label class="wfl-opt"><input type="checkbox" ${form[c.name] ? "checked" : ""}><span>${esc(bind(c.label))}</span></label>`;
+          el.querySelector("input").onchange = (e) => { form[c.name] = e.target.checked; }; }
+        fb.appendChild(el);
+      });
+      const paintFoot = () => {
+        const ready = kids.filter((c) => c.required).every((c) => form[c.name] !== undefined && String(form[c.name]).trim() !== "");
+        ff.innerHTML = `<button type="button" class="wfl-go" ${ready ? "" : "disabled"}>${esc(bind(foot.label))}</button><small>Managed by ${esc(title)}. <u>Learn more</u></small>`;
+        ff.querySelector(".wfl-go").onclick = async () => {
+          const a = foot["on-click-action"], payload = deep(a.payload);
+          if (a.name === "data_exchange") return go({ action: "data_exchange", screen, data: payload });
+          if (a.name === "complete") { shut(); send(`@done:${payload.booking_id || ""}`, `✓ ${data.title || "Done"}`); }
+        };
+      };
+      paintFoot();
+    };
+    go({ action: "INIT" });
+  };
+
+  input.closest("form").onsubmit = (e) => { e.preventDefault(); send(input.value); };
+  wrap.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => send(b.dataset.q));
+  if (start) setTimeout(() => send(start), 250);
+  return { el: phone, foot: wrap.querySelector("#wap-foot"), close };
 }
 
 // Slot picker used for rescheduling (client and provider).
@@ -1008,6 +1149,7 @@ async function renderStorefront(handle) {
         <h1>${esc(p.display_name)}</h1>
         ${p.tagline ? `<p class="muted" style="margin-top:6px">${esc(p.tagline)}</p>` : ""}
         ${p.location ? `<p class="small faint" style="margin-top:4px">📍 ${esc(p.location)}</p>` : ""}
+        ${p.whatsapp ? `<a class="wa-book" target="_blank" rel="noopener" href="${waLink(p.whatsapp, t("Hi"))}"><i>💬</i>${esc(t("Book on WhatsApp"))}</a>` : ""}
         ${p.club && p.club.on ? `<div class="club-teaser"><i>✦</i><span><b>${esc(p.club.name)}</b> · ${p.club.points && p.club.points.on ? esc(t("earn points on every visit")) : p.club.stamps && p.club.stamps.on ? esc(t("every {n}th visit free", { n: p.club.stamps.every })) : esc(t("members get more"))}${p.club.offpeak && p.club.offpeak.on && p.club.points.on ? ` · <b>${p.club.offpeak.mult}×</b> ${esc(t("off-peak"))}` : ""}</span></div>` : ""}
       </section>
       ${services.length ? `
@@ -2276,35 +2418,36 @@ async function renderDashboard(me) {
     const cp = s.el.querySelector("#cpsum"); if (cp) cp.onclick = () => copy(summary, "Summary copied");
   }
 
-  // WhatsApp receptionist test chat: same brain as the live WhatsApp number, but nothing is booked.
+  // WhatsApp test chat: the customer's view of the business's WhatsApp — buttons, lists and the booking form,
+  // run by the same brain as the live number. Uses real hours and bookings, but nothing is booked.
   function waChat() {
-    const sid = Math.random().toString(36).slice(2, 10); let state = null;
-    const ctx = () => ({ biz: me.display_name, link: linkFor(me.handle), loc: me.location, map: mapsFor(me), name: "Test",
-      services: activeSvcs().map((s) => ({ id: s.id, name: s.name, price: Number(s.price) })), today: todayIn(tz), addDays, weekdayOf,
+    let state = null, fake = null, busy31 = null;
+    const svcs = () => activeSvcs().map((s) => ({ id: s.id, name: s.name, price: Number(s.price), duration_min: s.duration_min }));
+    const today = todayIn(tz), prepay = (price) => payPolicy(me) !== "venue" && price > 0;
+    const busyAhead = () => busy31 || (busy31 = busyAll(dayBoundsUtc(today, tz)[0], dayBoundsUtc(addDays(today, 32), tz)[0]));
+    const slotsFor = async (k) => { const busy = await busyAhead();
+      return activeSvcs().flatMap((svc) => computeSlots({ key: k, hours, service: svc, busy, tz, buffer: me.buffer_min }).filter((x) => +x.start > Date.now() + 15 * 60000)
+        .map((x) => ({ starts_at: new Date(x.start).toISOString(), service_id: svc.id, service_name: svc.name, price: Number(svc.price) })))
+        .filter((x) => !fake || x.starts_at !== fake.starts_at).sort((a, z) => a.starts_at.localeCompare(z.starts_at)); };
+    const info = () => fake && { ...fake, held: prepay(fake.price), deposit: depositFor(me, fake.price), pass: "(test booking)" };
+    const ctx = () => ({ biz: me.display_name, link: linkFor(me.handle), loc: me.location, map: mapsFor(me), name: "Sara", flow: true,
+      services: svcs(), today, addDays, weekdayOf,
       dayName: (k) => fmtDate(keyToUtc(k, 720, tz), tz, { weekday: "long", day: "numeric", month: "short" }),
-      hour: (iso) => partsInTz(new Date(iso), tz).h, time: (iso) => fmtTime(iso, tz), money: (n) => money(n, me.currency),
-      slotsFor: async (k) => { const [from, to] = dayBoundsUtc(k, tz), busy = await busyAll(from, to);
-        return activeSvcs().flatMap((svc) => computeSlots({ key: k, hours, service: svc, busy, tz, buffer: me.buffer_min }).filter((x) => +x.start > Date.now() + 15 * 60000)
-          .map((x) => ({ starts_at: new Date(x.start).toISOString(), service_id: svc.id, service_name: svc.name, price: Number(svc.price) }))).sort((a, z) => a.starts_at.localeCompare(z.starts_at)); },
-      book: async (sl) => ({ pass: "(test booking — nothing was booked)", held: payPolicy(me) !== "venue" && sl.price > 0, deposit: depositFor(me, sl.price) }) });
-    const ask = async (text) => {
-      if (DEMO) { const r = await slotBrain(ctx(), text, state); state = r.state; return r.text; }
-      const r = await fetch(CFG.supabaseUrl + "/functions/v1/slot-wa/simulate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ handle: me.handle, text, sid }) });
-      const j = await r.json(); if (!r.ok) throw new Error(j.error || "failed"); return j.reply; };
-    const s = sheet(`<div class="wa-head"><div class="avatar sm">${esc(initials(me.display_name))}</div><div><b>${esc(me.display_name)}</b><div class="tiny">🤖 Booking assistant · test chat</div></div></div>
-      <div class="chat" id="chat"><div class="bub sys">Type like a customer would. Nothing is booked in this test.</div></div>
-      <div class="chips" id="qs">${["Hi", "Free tomorrow evening?", "Prices?", "Where are you?", "متاح بكرة مساء؟", "कल शाम खाली है?"].map((q) => `<button class="chipb sm" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
-      <form class="chatin" id="cf"><input class="input" id="ci" placeholder="Message" autocomplete="off" dir="auto"><button class="btn wa" aria-label="Send">➤</button></form>
-      <div id="wa-slot2"></div>`);
-    const chat = s.el.querySelector("#chat"), input = s.el.querySelector("#ci");
-    api.waAccount().catch(() => null).then((acc) => { const slot = s.el.querySelector("#wa-slot2"); if (!slot) return; slot.innerHTML = waCard(acc, { compact: true });
-      slot.querySelector("#wacard").onclick = () => { if (acc && acc.status === "active") return toast("Live on " + (acc.display_phone || "your number") + " ✓"); s.close(); waSheet(me, { onDone: () => draw() }); }; });
-    const add = (cls, text) => { const d = document.createElement("div"); d.className = "bub " + cls; d.setAttribute("dir", "auto"); d.textContent = text; chat.appendChild(d); chat.scrollTop = chat.scrollHeight; return d; };
-    const send = async (text) => { text = text.trim(); if (!text) return; add("me", text); input.value = ""; const typing = add("bot typing", "…");
-      try { const reply = await ask(text); typing.innerHTML = reply.split("\n").map((l) => `<div dir="auto">${esc(l) || "&nbsp;"}</div>`).join(""); typing.classList.remove("typing"); } catch (e) { typing.textContent = "Couldn't reach the assistant: " + errMsg(e); }
-      chat.scrollTop = chat.scrollHeight; };
-    s.el.querySelector("#cf").onsubmit = (e) => { e.preventDefault(); send(input.value); };
-    s.el.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => send(b.dataset.q));
+      hour: (iso) => partsInTz(new Date(iso), tz).h, time: (iso) => fmtTime(iso, tz), money: (n) => money(n, me.currency), slotsFor,
+      openDays: async () => { const out = []; for (let i = 0; i <= 31; i++) { const k = addDays(today, i); if ((await slotsFor(k)).length) out.push(k); } return out; },
+      book: async (s) => { fake = { id: `test|${s.service_id}|${s.starts_at}`, service_id: s.service_id, service_name: s.service_name, starts_at: s.starts_at, day: s.day, price: Number(s.price) || 0 };
+        return { id: fake.id, pass: "(test booking)", held: prepay(fake.price), deposit: depositFor(me, fake.price) }; },
+      bookingInfo: async (id) => (fake && fake.id === id ? info() : null),
+      upcoming: async () => fake && { id: fake.id, service_id: fake.service_id, service_name: fake.service_name, starts_at: fake.starts_at, day: fake.day },
+      move: async (id, s) => { fake = { ...fake, starts_at: s.starts_at, day: s.day }; return { pass: "(test booking)" }; },
+      cancel: async () => { fake = null; }, optIn: async () => {} });
+    const ph = waPhone({ title: me.display_name, sub: "Business account", start: "Hi",
+      note: "🔒 Test chat — this is exactly what your customers see on WhatsApp. Uses your real hours; nothing is booked.",
+      chips: ["Free tomorrow evening?", "Prices?", "Where are you?", "I want to cancel", "متاح بكرة مساء؟", "कल शाम खाली है?"],
+      ask: async (text) => { const r = await slotBrain(ctx(), text, state); state = r.state; return r; },
+      flow: async (req) => slotFlow(ctx(), { ...req, lang: (state && state.lang) || "en" }) });
+    api.waAccount().catch(() => null).then((acc) => { if (!ph.foot.isConnected) return; ph.foot.innerHTML = waCard(acc, { compact: true });
+      const c = ph.foot.querySelector("#wacard"); if (c) c.onclick = () => { if (acc && acc.status === "active") return toast("Live on " + (acc.display_phone || "your number") + " ✓"); ph.close(); waSheet(me, { onDone: () => draw() }); }; });
   }
 
   // Regulars who have gone quiet: 2+ visits, none in 30 days, nothing booked.
@@ -2402,6 +2545,7 @@ async function renderDashboard(me) {
     const L = (ref) => refLink(me.handle, ref), cap = (ref) => open.slots.length ? `${open.slots.length} slot${open.slots.length > 1 ? "s" : ""} open ${open.when} with ${me.display_name}: ${open.slots.slice(0, 5).map((x) => fmtTime(x.start, tz)).join(", ")}. Book 👉 ${L(ref)}` : `Book your next ${skin.session.toLowerCase()} with me 👉 ${L(ref)}`;
     const img = (ref) => open.slots.length ? posterImage(me, L(ref), open.slots, tz, open.when) : storyImage(me, L(ref));
     const tiles = [
+      ["wa-book", "🤖", "Book-on-WhatsApp link", "Opens a chat that books"],
       ["wa-status", "💬", "WhatsApp Status", open.slots.length ? `Open slots ${open.when}` : "Booking card"],
       ["ig-story", "📸", "Instagram Story", "Image + link sticker"],
       ["wa-chat", "💬", "WhatsApp chat", "Send to a person or group"],
@@ -2425,6 +2569,14 @@ async function renderDashboard(me) {
       "wa-status": () => imageSheet(img("wa"), "Your WhatsApp Status", `slot-${me.handle}-status.png`, cap("wa")),
       "ig-story": () => imageSheet(img("ig"), "Your Instagram Story", `slot-${me.handle}-story.png`, `Add a link sticker with: ${L("ig")}`),
       "wa-chat": () => open_(waShare(cap("wa"))),
+      "wa-book": () => { const u = me.whatsapp ? waLink(me.whatsapp, "Hi") : "";
+        if (!u) return toast("Add your WhatsApp number in Setup first");
+        const t = sheet(`<h3>Your Book-on-WhatsApp link</h3><p class="small muted">Anyone who taps it lands in a chat with you. Once WhatsApp is connected, your assistant answers instantly with buttons and a booking form — customers never leave WhatsApp.</p>
+          <div class="liveurl" style="color:var(--ink)">${esc(u.replace(/^https?:\/\//, ""))}</div>
+          <button class="btn block" id="cpw">Copy link</button><button class="btn block ghost" id="tryw">See what customers see</button>
+          <p class="tiny faint">Put it in your Instagram bio, Google profile, NFC tag and QR codes.</p>`);
+        t.el.querySelector("#cpw").onclick = () => copy(u, "Link copied");
+        t.el.querySelector("#tryw").onclick = () => { t.close(); s.close(); waChat(); }; },
       "ig-bio": () => copy(`📅 Book a slot ↓\n${L("ig")}`, "Copied — paste it in your Instagram bio"),
       "fb": () => open_(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(L("fb"))}`),
       "tt": () => copy(L("tt"), "Copied — paste it in your TikTok bio"),
