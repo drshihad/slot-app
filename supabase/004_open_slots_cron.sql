@@ -1,0 +1,3 @@
+-- Applied live: get_open_slots(handle, service_id, from, days) server-side availability,
+-- pg_cron job 'slot-release-expired-holds' (every minute), pg_net extension.
+-- See functions/slot-api for the public REST + MCP API.
