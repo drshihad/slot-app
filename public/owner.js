@@ -857,6 +857,7 @@ async function renderSetup(existing, isNew, seed, onDone) {
     const svcOpts = (sel) => `<option value="">All services</option>${services.filter((s) => s.name.trim()).map((s) => `<option value="${esc(s.key)}" ${sel === s.key ? "selected" : ""}>${esc(s.name)}</option>`).join("")}`;
     target.innerHTML = `<div class="${isNew ? "wrap " : ""}stack-lg" ${isNew ? 'id="onb"' : ""}>
       ${isNew ? topbar() + `<div class="stack"><h1 style="font-size:32px">Set up your booking link</h1><p class="muted">You can change everything later.</p></div>` + demoBanner() : ""}
+      ${!isNew ? `<button class="team-card" id="openteam"><span class="tc-ic">👥</span><span class="grow"><b>${t("Team & rooms")}</b><small>${t("Add stylists, therapists, doctors or coaches · managers and admins · rooms and chairs")}</small></span><span class="tc-go">›</span></button>` : ""}
       <section class="card stack">
         <h3>You</h3>
         <label class="f"><span>Name clients see</span><input class="input" id="dn" value="${esc(prov.display_name)}" placeholder="e.g. Maya Kapoor or Lotus Dance Studio"></label>
@@ -875,7 +876,6 @@ async function renderSetup(existing, isNew, seed, onDone) {
         <label class="f"><span>Google Maps link (optional)</span><input class="input" id="maps" value="${esc(prov.maps_url || "")}" placeholder="https://maps.app.goo.gl/…"></label>
         <label class="f"><span>Google review link (sent after sessions)</span><input class="input" id="rev" value="${esc(prov.review_url || "")}" placeholder="https://g.page/r/…/review"></label>
       </section>
-      ${!isNew ? `<button class="team-row" id="openteam"><i class="sdot any">👥</i><div class="grow"><b>${t("Team & rooms")}</b><small>${t("People who take bookings, their roles and hours · rooms and chairs")}</small></div><span>›</span></button>` : ""}
       <section class="card stack">
         <div class="row between"><h3>What you sell</h3><button class="btn sm ghost" id="addsvc">+ Add</button></div>
         <p class="tiny faint">Set "Sessions" above 1 to sell a package. Clients pay once; each booking uses a credit.</p>
@@ -1674,6 +1674,7 @@ async function renderDashboard(me) {
     const ps0 = pushState();
     if (ps0 === "ready" && !localStorage.getItem("slot_push_skip")) acts.push({ i: "🔔", l: "Turn on booking alerts", s: "Get pinged for every booking & payment", go: async () => { if (await enablePush()) draw(); } });
     if (ps0 === "install" && !localStorage.getItem("slot_push_skip")) acts.push({ i: "📲", l: "Add Slot to your home screen", s: "Needed on iPhone for booking alerts", go: () => sheet(`<h3>Add Slot to your home screen</h3><p class="muted">In Safari, tap <b>Share</b> then <b>Add to Home Screen</b>. Open Slot from there and tap "Turn on booking alerts".</p>`) });
+    if (ROLE === "owner" && crew().length < 2 && !localStorage.getItem("slot_team_skip")) acts.unshift({ i: "👥", l: t("Add your team"), s: t("Each person gets their own calendar · managers & sign-ins"), go: () => { const m = sheet(`<div id="tpw"><div class="empty">Loading…</div></div>`, { onClose: () => draw() }); teamPanel(m.el.querySelector("#tpw"), me).catch((e) => toast(errMsg(e))); } });
     const pbk = me.crm && me.crm.playbook;
     if (pbk && pbk.todo && pbk.todo.length) { const left = pbk.todo.filter((k) => !(pbk.done || []).includes(k));
       if (left.length) { const x = window.SlotPlaybooks.TODO[left[0]] || ["📋", left[0]]; acts.unshift({ i: "📋", l: `Your playbook · ${pbk.todo.length - left.length}/${pbk.todo.length} done`, s: `Next: ${x[1]}`, go: playbookSheet }); } }

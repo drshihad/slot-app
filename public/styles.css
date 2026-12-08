@@ -943,3 +943,7 @@ textarea.input.addr{resize:vertical;min-height:64px;line-height:1.4}
 .svc-chips{display:flex;flex-wrap:wrap;gap:6px}
 :root[data-theme=dark] .who.on{box-shadow:0 0 0 3px #173A30}
 :root[data-theme=dark] .rolepill.manager{background:#3A2D14;color:#FFCF85}
+.team-card{display:flex;align-items:center;gap:14px;width:100%;padding:16px;border-radius:var(--r);background:linear-gradient(135deg,var(--forest),var(--forest-2));color:#fff;text-align:start;box-shadow:var(--shadow)}
+.team-card .tc-ic{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.14);font-size:22px;flex:none}
+.team-card b{display:block;font-family:var(--display);font-size:18px}.team-card small{display:block;opacity:.8;font-size:13px;margin-top:2px}
+.team-card .grow{flex:1;min-width:0}.team-card .tc-go{font-size:24px;opacity:.7}
