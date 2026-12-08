@@ -1,6 +1,6 @@
 // Slot service worker: makes the app installable and loads the shell offline.
-const CACHE = "slot-v14";
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/qr.js", "/parser.js", "/brain.js", "/playbooks.js", "/config.js", "/manifest.webmanifest", "/icons/icon.svg"];
+const CACHE = "slot-v15";
+const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/qr.js", "/parser.js", "/brain.js", "/playbooks.js", "/owner.js", "/config.js", "/manifest.webmanifest", "/icons/icon.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

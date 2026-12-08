@@ -331,6 +331,8 @@ Deno.serve(async (req) => {
         if (!e.to) continue;
         await admin.from("wa_sessions").upsert({ key: `hold:${phoneId}:${e.to}`, state: { until: Date.now() + 12 * 3600e3 }, updated_at: new Date().toISOString() });
       }
+      // Delivery receipts for messages Slot sent (confirmations, reminders): flags numbers that aren't on WhatsApp.
+      for (const st of val.statuses ?? []) if (st.id && st.status) await admin.rpc("wa_status", { p_id: st.id, p_status: st.status, p_code: st.errors?.[0]?.code ?? null });
       for (const m of val.messages ?? []) {
         const { data: hold } = await admin.from("wa_sessions").select("state").eq("key", `hold:${phoneId}:${m.from}`).maybeSingle();
         if (hold && Number(hold.state?.until) > Date.now()) continue;
