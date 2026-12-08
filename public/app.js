@@ -217,21 +217,53 @@ function countdown(start, end) {
 }
 
 // ---------- slots ----------
-const hoursFor = (hours, service, wd) => hours.filter((h) => h.weekday === wd && (!h.service_id || !service || h.service_id === service.id));
+// A service can be limited to some weekdays ("home tuition on Saturdays") via service.days.
+const onDay = (service, wd) => !service || !Array.isArray(service.days) || !service.days.length || service.days.includes(wd);
+const hoursFor = (hours, service, wd) => onDay(service, wd) ? hours.filter((h) => h.weekday === wd && (!h.service_id || !service || h.service_id === service.id)) : [];
+// Time kept free around a booking: the usual break, plus travel when it's a visit to the client.
+const svcDays = (d) => Array.isArray(d) && d.length && d.length < 7 ? [...new Set(d.map(Number))].sort() : null;
+// Weekday chips for a service: none picked = every open day.
+const dayChips = (days, i) => { const on = svcDays(days) || [];
+  return `<div class="chips daychips" style="margin-top:6px"><button type="button" class="chipb ${on.length ? "" : "on"}" data-sd="${i}:all">Every day</button>${[1,2,3,4,5,6,0].map((wd) => `<button type="button" class="chipb ${on.includes(wd) ? "on" : ""}" data-sd="${i}:${wd}">${WEEKDAYS[wd].slice(0, 3)}</button>`).join("")}</div>`; };
+const bindDayChips = (root, list, redraw) => root.querySelectorAll("[data-sd]").forEach((b) => b.onclick = () => {
+  const [i, v] = b.dataset.sd.split(":"), s = list[+i]; if (!s) return;
+  if (v === "all") s.days = null; else { const set = new Set(svcDays(s.days) || []); set.has(+v) ? set.delete(+v) : set.add(+v); s.days = svcDays([...set]); }
+  redraw(); });
+const WHERE = { venue: ["🏠", "At my place"], home: ["🚗", "I go to them"], online: ["🎥", "Online"] };
+const whereLabel = (svc) => { const w = WHERE[svc.mode] || WHERE.venue, d = svcDays(svc.days); return `${w[0]} ${w[1]}${d ? " · " + d.map((x) => WEEKDAYS[x]).join(" ") : ""}`; };
+// Where and on which days one service happens — a small sheet, so the row stays light on a phone.
+function whereSheet(svc, onDone) {
+  const draw = () => { m.el.querySelector(".stack").innerHTML = `<h3>${esc(svc.name || "This service")}</h3>
+    <div class="onb-q" style="margin-top:4px">Where does it happen?</div>
+    <div class="wz-opts">${Object.entries(WHERE).map(([k, [i, l]]) => `<button class="wz-opt ${svc.mode === k ? "picked" : ""}" data-wm="${k}"><i>${i}</i><span><b>${l}</b><small>${{ venue: "Clients come to you", home: "You travel to the client — Slot asks for the address", online: "A video call link goes on every booking" }[k]}</small></span><em>${svc.mode === k ? "✓" : ""}</em></button>`).join("")}</div>
+    <div class="onb-q">Which days?</div>${dayChips(svc.days, 0)}
+    <p class="tiny faint">E.g. lessons at your place Mon–Wed, visits on Thursdays and Saturdays.</p>
+    <button class="btn block" id="whok">Done</button>`;
+    m.el.querySelectorAll("[data-wm]").forEach((b) => b.onclick = () => { svc.mode = b.dataset.wm; draw(); });
+    bindDayChips(m.el, [svc], draw);
+    m.el.querySelector("#whok").onclick = () => m.close(); };
+  const m = sheet("", { onClose: onDone }); draw();
+}
+const savedAddr = (h) => { try { return localStorage.getItem("slot_addr_" + h) || ""; } catch { return ""; } };
+const saveAddr = (h, a) => { try { localStorage.setItem("slot_addr_" + h, a); } catch {} };
+const isVisit = (svc) => !!svc && svc.mode === "home";
+const gapFor = (p, svc) => (p && p.buffer_min || 0) + (isVisit(svc) ? (p && p.travel_min || 0) : 0);
 // Inventory check, mirrored from the engine: 1-on-1 offers need the provider free; a class shares time only with its own seats.
 // `busy` items: { starts_at, ends_at, service_id?, exclusive?, seats? }. Returns seats left (0 = not bookable).
-function seatsLeft(service, start, end, busy, pd) {
+function seatsLeft(service, start, end, busy, pd, travelMs = 0) {
   const cap = service.capacity || 1; let taken = 0;
   for (const b of busy) {
-    const bs = +new Date(b.starts_at), be = +new Date(b.ends_at);
-    if (!(+start < be + pd && +end > bs - pd)) continue;
+    const bs = +new Date(b.starts_at), be = +new Date(b.ends_at), g = pd + (!isVisit(service) && b.mode === "home" ? travelMs : 0);
+    if (!(+start < be + g && +end > bs - g)) continue;
     const sameSession = cap > 1 && b.service_id === service.id && bs === +start && b.exclusive === false;
     if (!sameSession) return 0;
     taken += b.seats || 1;
   }
   return Math.max(0, cap - taken);
 }
-function computeSlots({ key, hours, service, busy, tz, buffer, excludeRange }) {
+function computeSlots({ key, hours, service, busy, tz, buffer, excludeRange, travel = 0, services = null }) {
+  if (isVisit(service)) buffer = (buffer || 0) + travel;
+  if (services) busy = busy.map((b) => b.mode ? b : { ...b, mode: (services.find((x) => x.id === b.service_id) || {}).mode });
   const wd = weekdayOf(key), dur = service.duration_min, step = dur + (buffer || 0);
   const now = Date.now() + 15 * 60000, pd = (buffer || 0) * 60000;
   let excluded = false;
@@ -243,7 +275,7 @@ function computeSlots({ key, hours, service, busy, tz, buffer, excludeRange }) {
       if (seen.has(t)) continue;
       const start = keyToUtc(key, t, tz), end = new Date(+start + dur * 60000);
       if (+start < now) continue;
-      const left = seatsLeft(service, start, end, blocked, pd);
+      const left = seatsLeft(service, start, end, blocked, pd, travel * 60000);
       if (!left) continue;
       seen.add(t); out.push({ start, end, mins: t, label: minToHHMM(t), left });
     }
@@ -526,7 +558,7 @@ function waPhone({ title, sub, note, ask, flow, chips = [], start, onWebOpen, on
 function pickSlot({ p, service, hours, busy, excludeRange, title = "Pick a new time" }) {
   return new Promise((resolve) => {
     const tz = p.timezone, days = Array.from({ length: 21 }, (_, i) => addDays(todayIn(tz), i));
-    const slotsOn = (k) => computeSlots({ key: k, hours, service, busy, tz, buffer: p.buffer_min, excludeRange });
+    const slotsOn = (k) => computeSlots({ key: k, hours, service, busy, tz, buffer: p.buffer_min, excludeRange, travel: p.travel_min || 0 });
     let day = days.find((k) => slotsOn(k).length) || days[0], chosen = null;
     const s = sheet(`<h3>${esc(title)}</h3><div id="pk"></div>`, { onClose: () => resolve(chosen) });
     const draw = () => {
@@ -823,8 +855,9 @@ function demoCheckSlot(s, svc, start, excludeId, seats = 1) {
   if (+start < Date.now()) throw new Error("slot_in_past");
   const key = dayKey(partsInTz(start, tz)), sm = minsOfDay(start, tz), em = sm + svc.duration_min;
   if (!hoursFor(s.hours, svc, weekdayOf(key)).some((h) => sm >= hhmmToMin(h.start_time) && em <= hhmmToMin(h.end_time))) throw new Error("outside_hours");
-  const busy = s.bookings.filter((b) => b.id !== excludeId && ACTIVE(b)).map((b) => ({ ...b, exclusive: !!b.is_block || occOf(s, b.service_id).capacity === 1 }));
-  const left = seatsLeft(svc, start, end, busy, (p.buffer_min || 0) * 60000);
+  if (!onDay(svc, weekdayOf(key))) throw new Error("outside_hours");
+  const busy = s.bookings.filter((b) => b.id !== excludeId && ACTIVE(b)).map((b) => ({ ...b, mode: occOf(s, b.service_id).mode, exclusive: !!b.is_block || occOf(s, b.service_id).capacity === 1 }));
+  const left = seatsLeft(svc, start, end, busy, gapFor(p, svc) * 60000, (p.travel_min || 0) * 60000);
   if (left < seats) throw new Error(svc.capacity > 1 && left === 0 && busy.some((b) => b.service_id === svc.id && +new Date(b.starts_at) === +start) ? "class_full" : "slot_taken");
   return end;
 }
@@ -952,7 +985,7 @@ const api = DEMO ? {
     if (b.status === "held" && +new Date(b.hold_expires_at) < Date.now()) { demoCredit(s, b, "released"); b.status = "released"; DemoStore.save(s); }
     const svc = s.services.find((x) => x.id === b.service_id), ps = b.pass_id && s.passes.find((x) => x.id === b.pass_id);
     return { id:b.id, starts_at:b.starts_at, ends_at:b.ends_at, status:b.status, hold_expires_at:b.hold_expires_at, amount:b.amount, list_price:b.list_price, paid:b.paid, seats:b.seats || 1, channel:b.channel, client_first:b.client_name.split(" ")[0],
-      deposit: b.deposit || 0, prepaid: b.prepaid || 0, payment_status: b.payment_status || "none",
+      deposit: b.deposit || 0, prepaid: b.prepaid || 0, payment_status: b.payment_status || "none", address: b.address || null, topic: b.topic || null,
       service:{ ...svc }, provider:{ ...s.provider }, credits: ps ? { total:ps.credits_total, used:ps.credits_used } : null };
   },
   async reschedule(id, start) {
@@ -975,7 +1008,7 @@ const api = DEMO ? {
     const map = {};
     services.forEach((x, i) => { const ex = x.id && s.services.find((y) => y.id === x.id);
       const row = { name:x.name, duration_min:x.duration_min, price:x.price, sessions:x.sessions, mode:x.mode, meet_url:x.meet_url || "", kind:x.kind || "appointment", capacity:x.capacity || 1,
-        lastminute_pct:x.lastminute_pct || 0, lastminute_hours:x.lastminute_hours || 3, sort:i, active:true };
+        lastminute_pct:x.lastminute_pct || 0, lastminute_hours:x.lastminute_hours || 3, sort:i, active:true, days: svcDays(x.days) };
       if (ex) { Object.assign(ex, row); map[x.key] = ex.id; } else { const id = "s" + Date.now() + i; s.services.push({ ...row, id, provider_id:s.provider.id }); map[x.key] = id; } });
     s.hours = hours.map((h) => ({ weekday:h.weekday, start_time:h.start_time, end_time:h.end_time, service_id: h.svc ? map[h.svc] || null : null }));
     DemoStore.save(s);
@@ -984,6 +1017,7 @@ const api = DEMO ? {
   async passes() { return DemoStore.load().passes.filter((p) => p.status !== "void"); },
   async waitlist(fromDay, toDay) { return DemoStore.load().waitlist.filter((w) => w.day >= fromDay && w.day <= toDay); },
   async removeWaitlist(id) { const s = DemoStore.load(); s.waitlist = s.waitlist.filter((w) => w.id !== id); DemoStore.save(s); },
+  async setPlace(id, address) { const s = DemoStore.load(), b = s.bookings.find((x) => x.id === id); if (!b) throw new Error("not_allowed"); b.address = String(address || "").trim().slice(0, 400) || null; DemoStore.save(s); },
   async updateBooking(id, patch) {
     const s = DemoStore.load(), b = s.bookings.find((x) => x.id === id);
     if (patch.starts_at) { const svc = s.services.find((x) => x.id === b.service_id); const st = new Date(patch.starts_at), en = new Date(patch.ends_at);
@@ -1077,7 +1111,7 @@ const api = DEMO ? {
     const map = {};
     for (const [i, x] of services.entries()) {
       const row = { provider_id:uid, name:x.name, duration_min:x.duration_min, price:x.price, sessions:x.sessions, mode:x.mode || "venue", meet_url:x.meet_url || null,
-        kind:x.kind || "appointment", capacity:x.capacity || 1, lastminute_pct:x.lastminute_pct || 0, lastminute_hours:x.lastminute_hours || 3, sort:i, active:true };
+        kind:x.kind || "appointment", capacity:x.capacity || 1, lastminute_pct:x.lastminute_pct || 0, lastminute_hours:x.lastminute_hours || 3, sort:i, active:true, days: svcDays(x.days) };
       if (x.id) { const { error } = await sb.from("services").update(row).eq("id", x.id); if (error) throw error; map[x.key] = x.id; }
       else { const { data, error } = await sb.from("services").insert(row).select("id").single(); if (error) throw error; map[x.key] = data.id; }
     }
@@ -1089,6 +1123,7 @@ const api = DEMO ? {
   async waitlist(fromDay, toDay) { const { data } = await sb.from("waitlist").select("*").gte("day", fromDay).lte("day", toDay).order("created_at"); return data || []; },
   async removeWaitlist(id) { await sb.from("waitlist").delete().eq("id", id); },
   async updateBooking(id, patch) { const { error } = await sb.from("bookings").update(patch).eq("id", id); if (error) throw error; },
+  async setPlace(id, address) { const { error } = await sb.rpc("set_booking_place", { p_id: id, p_address: address }); if (error) throw error; },
   async addBooking(row) { const s = await this.session(); const { data, error } = await sb.from("bookings").insert({ ...row, provider_id: s.user.id }).select("*").single(); if (error) throw error; return data; },
   // Live engine events (any channel) for this provider's screens.
   live(pid, onEvent) {
@@ -1170,7 +1205,7 @@ async function renderStorefront(handle) {
   const savings = (s) => { if (s.sessions < 2) return 0; const single = services.find((x) => x.sessions === 1 && x.duration_min === s.duration_min && x.price > 0); return single ? Math.max(0, single.price * s.sessions - s.price) : 0; };
   async function loadBusy() { st.busy = await api.busy(handle, dayBoundsUtc(days[0], tz)[0], dayBoundsUtc(days[days.length - 1], tz)[1]); }
   await loadBusy();
-  const slotsOn = (k) => st.svc ? computeSlots({ key: k, hours, service: st.svc, busy: st.busy, tz, buffer: p.buffer_min }) : [];
+  const slotsOn = (k) => st.svc ? computeSlots({ key: k, hours, service: st.svc, busy: st.busy, tz, buffer: p.buffer_min, travel: p.travel_min || 0, services }) : [];
   const firstOpen = () => days.find((k) => slotsOn(k).length) || days[0];
   // Who is booking (a personal link from WhatsApp, or a returning visitor) and what they asked for (?svc, ?day, ?t)
   const Q = new URLSearchParams(location.search || location.hash.split("?")[1] || "");
@@ -1230,7 +1265,7 @@ async function renderStorefront(handle) {
       <section class="stack">
         <h3>${LANG === "en" ? `Choose a ${esc(skin.session.toLowerCase())}` : t("Choose a service")}</h3>
         ${services.map((s) => { const sv = savings(s); return `<button class="svc ${st.svc && st.svc.id === s.id ? "on" : ""}" data-svc="${s.id}">
-          <span><strong>${esc(s.name)}</strong><span class="small muted">${s.duration_min} ${t("min")}${s.capacity > 1 ? ` · ${t("Group of up to {n}", { n: s.capacity })}` : ""}${s.sessions > 1 ? ` · ${t("{n} sessions", { n: s.sessions })}` : ""}${s.mode === "online" ? ` · ${t("Online")}` : s.mode === "home" ? ` · ${t("Home visit")}` : ""}</span>
+          <span><strong>${esc(s.name)}</strong><span class="small muted">${s.duration_min} ${t("min")}${s.capacity > 1 ? ` · ${t("Group of up to {n}", { n: s.capacity })}` : ""}${s.sessions > 1 ? ` · ${t("{n} sessions", { n: s.sessions })}` : ""}${s.mode === "online" ? ` · ${t("Online")}` : s.mode === "home" ? ` · 🚗 ${t("Comes to you")}` : ""}${svcDays(s.days) ? ` · ${svcDays(s.days).map((x) => t(WEEKDAYS[x])).join(", ")}` : ""}</span>
           ${sv ? `<span class="pill amber" style="margin-top:6px">${t("Save {x}", { x: money(sv, p.currency) })}</span>` : ""}${s.lastminute_pct ? `<span class="pill" style="margin-top:6px">${t("{p}% off last-minute", { p: s.lastminute_pct })}</span>` : ""}</span>
           <span class="price">${s.price ? money(s.price, p.currency) : t("Free")}</span></button>`; }).join("")}
       </section>
@@ -1255,17 +1290,19 @@ async function renderStorefront(handle) {
         ${st.me && st.me.name ? `<div class="me-chip"><span>✓ ${esc(st.me.name)} · +${esc(st.me.phone)}</span><button class="link small" id="notme">${esc(t("Not you?"))}</button><input type="hidden" id="nm" value="${esc(st.me.name)}"><input type="hidden" id="ph" value="${esc(st.me.phone)}"></div>` : `
         <label class="f"><span>${t("Full name")}</span><input class="input" id="nm" autocomplete="name" placeholder="e.g. Aisha Rahman"></label>
         <label class="f"><span>${t("WhatsApp number")}</span><input class="input" id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="+971 50 123 4567"></label>`}
+        ${isVisit(st.svc) ? `<label class="f"><span>${esc(t("Where should {name} come?", { name: firstName(p.display_name) }))}</span><textarea class="input addr" id="addr" rows="2" autocomplete="street-address" placeholder="${esc(t("Building, flat / villa no., area · gate code"))}">${esc(savedAddr(handle))}</textarea></label>
+        <button type="button" class="link small" id="geo">📍 ${esc(t("Use my current location"))}</button>` : ""}
         <label class="row small consent" style="gap:8px"><input type="checkbox" id="optin"> ${esc(t("Send me offers & reminders on WhatsApp"))}</label>
         <p class="tiny faint">${st.svc.sessions > 1 ? `Already hold a pass for this? One credit is used — nothing more to pay. ` : ""}${payNote()}</p>
       </section>
-      <div class="sticky-cta"><div class="swipe" id="confirm" role="button" tabindex="0" aria-label="${esc(t("Swipe to book"))}"><span class="sw-fill"></span><span class="sw-label">${ctaText()}</span><span class="sw-knob" aria-hidden="true">→</span></div><small class="sw-hint">${esc(t("Swipe to book"))}</small></div>` : ""}
+      <div class="sticky-cta"><div class="swipe-cta" id="confirm" role="button" tabindex="0" aria-label="${esc(t("Swipe to book"))}"><span class="sw-fill"></span><span class="sw-label">${ctaText()}</span><span class="sw-knob" aria-hidden="true">→</span></div><small class="sw-hint">${esc(t("Swipe to book"))}</small></div>` : ""}
       ` : `<div class="card empty">${esc(p.display_name)} hasn't added any services yet.</div>`}
       ${VIRAL}
     </div>`;
     bind();
   };
-  const keepInputs = () => ({ nm: (document.getElementById("nm") || {}).value, ph: (document.getElementById("ph") || {}).value });
-  const restore = (k) => { if (k.nm && document.getElementById("nm")) document.getElementById("nm").value = k.nm; if (k.ph && document.getElementById("ph")) document.getElementById("ph").value = k.ph; };
+  const keepInputs = () => ({ nm: (document.getElementById("nm") || {}).value, ph: (document.getElementById("ph") || {}).value, ad: (document.getElementById("addr") || {}).value });
+  const restore = (k) => { if (k.nm && document.getElementById("nm")) document.getElementById("nm").value = k.nm; if (k.ph && document.getElementById("ph")) document.getElementById("ph").value = k.ph; if (k.ad && document.getElementById("addr")) document.getElementById("addr").value = k.ad; };
   const bind = () => {
     const all = () => slotsOn(st.day);
     $app.querySelectorAll("[data-svc]").forEach((b) => b.onclick = () => { st.svc = services.find((s) => s.id === b.dataset.svc); st.slot = null; st.seats = 1; st.day = firstOpen(); draw(); });
@@ -1303,6 +1340,12 @@ async function renderStorefront(handle) {
             ${p.whatsapp ? `<a class="btn block wa" target="_blank" rel="noopener" href="${waLink(p.whatsapp, `Hi! I'm here for my ${when} booking 👋`)}">${esc(t("Tell {name} I'm here", { name: firstName(p.display_name) }))}</a>` : ""}
             <a class="btn block ghost" href="${HASH ? "#p-" + r.booking_id : "/p/" + r.booking_id}" data-nav>${esc(t("Open my pass"))}</a>`; }
         catch (e) { toast(errMsg(e)); } }; };
+    const geo = document.getElementById("geo"); if (geo) geo.onclick = () => {
+      if (!navigator.geolocation) return toast(t("Type the address instead — location isn't available here."));
+      geo.textContent = t("Finding you…");
+      navigator.geolocation.getCurrentPosition((pos) => { const a = document.getElementById("addr"), pin = `https://maps.google.com/?q=${pos.coords.latitude.toFixed(5)},${pos.coords.longitude.toFixed(5)}`;
+        a.value = (a.value.replace(/\s*https:\/\/maps\.google\.com\/\?q=\S+/g, "").trim() + "\n" + pin).trim(); geo.textContent = "✓ " + t("Location pinned — add the flat or villa number"); },
+        () => { geo.textContent = "📍 " + t("Use my current location"); toast(t("Couldn't get your location — type the address instead.")); }, { enableHighAccuracy: true, timeout: 10000 }); };
     const nm0 = document.getElementById("notme"); if (nm0) nm0.onclick = () => { try { localStorage.removeItem("slot_me_" + handle); } catch {} st.me = null; draw(); };
     const gb = document.getElementById("giftbtn"); if (gb) gb.onclick = () => giftSheet(handle, p, st.me);
     const c = document.getElementById("confirm");
@@ -1311,9 +1354,12 @@ async function renderStorefront(handle) {
       const name = document.getElementById("nm").value.trim(), phone = document.getElementById("ph").value;
       if (name.length < 2) { sw.reset(); return toast(ERRORS.name_required); }
       if (digits(phone).length < 8) { sw.reset(); return toast(ERRORS.phone_required); }
+      const addr = isVisit(st.svc) ? (document.getElementById("addr") || {}).value.trim() : "";
+      if (isVisit(st.svc) && addr.length < 6) { sw.reset(); document.getElementById("addr").focus(); return toast(t("Add the address so {name} knows where to come.", { name: firstName(p.display_name) })); }
       c.classList.add("busy"); c.querySelector(".sw-label").textContent = t("Locking your slot…");
       try { const prepay = payPolicy(p) !== "venue" && st.svc.price > 0;
         const res = prepay ? await api.hold(handle, st.svc.id, st.slot.start, name, phone, st.seats) : await api.book(handle, st.svc.id, st.slot.start, name, phone, st.seats);
+        if (addr) { saveAddr(handle, addr); await api.setPlace(res.booking_id, addr).catch(() => {}); }
         if (document.getElementById("optin") && document.getElementById("optin").checked) api.joinList(handle, name, phone, "booking").catch(() => {});
         track("book"); sessionStorage.setItem("slot_fresh", res.booking_id); go(`/p/${res.booking_id}`); }
       catch (e) { toast(errMsg(e)); st.slot = null; await loadBusy(); draw(); }
@@ -1506,7 +1552,8 @@ async function renderPass(id) {
   const statusLabel = t({ cancelled:"Cancelled", done:"Completed", credit:"Package credit", paid: owed ? "Paid & confirmed" : "Confirmed",
     due: ps === "verify" ? "Confirmed · payment being checked" : pre ? "Confirmed · deposit paid" : "Confirmed · payment due" }[kind]);
   const canResched = pass.status === "confirmed" && Date.now() < +start - p.cutoff_hours * 3600000;
-  const where = svc.mode === "online" ? (svc.meet_url ? { label:t("Join video call"), href:svc.meet_url } : null) : mapsFor(p) ? { label:t("Directions"), href:mapsFor(p) } : null;
+  const visit = isVisit(svc);
+  const where = svc.mode === "online" ? (svc.meet_url ? { label:t("Join video call"), href:svc.meet_url } : null) : visit ? null : mapsFor(p) ? { label:t("Directions"), href:mapsFor(p) } : null;
   const credits = pass.credits ? (() => { const left = pass.credits.total - pass.credits.used; return `<div class="credits"><span>${Array.from({ length: pass.credits.total }, (_, i) => `<i class="${i < left ? "on" : ""}"></i>`).join("")}</span><b>${left} of ${pass.credits.total} left</b></div>`; })() : "";
   const msgToProvider = `Hi ${p.display_name}, I've booked *${svc.name}* on *${fmtDate(start, tz)} at ${fmtTime(start, tz)}*. My Slot Pass: ${link}`;
   $app.innerHTML = `<div class="wrap stack-lg">
@@ -1515,7 +1562,8 @@ async function renderPass(id) {
     <article class="pass ${kind}">
       <div class="row between"><span class="pass-status">${esc(statusLabel)}</span><span class="small" style="opacity:.8" id="cd">${esc(countdown(start, end))}</span></div>
       <div class="pass-when">${esc(fmtDate(start, tz, { weekday:"long", day:"numeric", month:"short" }))}<br>${esc(fmtTime(start, tz))}</div>
-      <div class="pass-what"><b>${esc(svc.name)}</b> · ${svc.duration_min} min${(pass.seats || 1) > 1 ? ` · ${pass.seats} seats` : ""}<br><span style="opacity:.75">with ${esc(p.display_name)}${svc.mode === "online" ? " · Online" : p.location ? ` · ${esc(p.location)}` : ""}</span></div>
+      <div class="pass-what"><b>${esc(svc.name)}</b> · ${svc.duration_min} min${(pass.seats || 1) > 1 ? ` · ${pass.seats} seats` : ""}<br><span style="opacity:.75">with ${esc(p.display_name)}${svc.mode === "online" ? " · Online" : visit ? " · " + t("comes to you") : p.location ? ` · ${esc(p.location)}` : ""}</span></div>
+      ${pass.topic ? `<div class="pass-topic">📘 ${esc(pass.topic)}</div>` : ""}
       ${credits}
       <div class="pass-tear"></div>
       <div class="row between" style="align-items:center">
@@ -1526,6 +1574,9 @@ async function renderPass(id) {
         <div class="qr-box">${qrSvg(link, 112)}</div>
       </div>
     </article>
+    ${visit && ["confirmed", "completed"].includes(pass.status) ? `<div class="visit-card"><div><span class="tiny faint">${esc(t("{name} comes to", { name: firstName(p.display_name) }))}</span>
+      <p id="vaddr">${pass.address ? esc(pass.address.replace(/\s*https:\/\/maps\.google\.com\/\?q=\S+/, "")) || "📍 " + esc(t("Pinned location")) : `<b class="rose-t">${esc(t("Address missing — add it so they can find you"))}</b>`}</p></div>
+      ${pass.status === "confirmed" && +start > Date.now() ? `<button class="btn sm ghost" id="eaddr">${pass.address ? t("Edit") : t("Add")}</button>` : ""}</div>` : ""}
     ${ps === "verify" ? `<div class="paynote">💸 ${t("{name} is checking your payment. Your slot is confirmed.", { name: esc(firstName(p.display_name)) })}</div>` : ""}
     ${ps === "refund_due" ? `<div class="paynote rose">Your payment arrived just after the time was taken. ${esc(firstName(p.display_name))} will refund you — or message them to pick another time.</div>` : ""}
     ${pass.status === "confirmed" && rest > 0 && !pass.paid && ps !== "verify" && payPolicy(p) !== "venue" ? `<button class="btn block liquid-btn" id="paynow"><span>${t("Pay {x} now", { x: money(rest, p.currency) })}</span></button><button class="btn block ghost" id="paidnow" hidden>${t("I've paid")}</button>` : ""}
@@ -1533,7 +1584,7 @@ async function renderPass(id) {
     <div class="pass-actions">
       <a class="qa" target="_blank" rel="noopener" href="${gcalLink({ title:`${svc.name} with ${p.display_name}`, start, end, details:`Slot Pass: ${link}`, location: svc.mode === "online" ? svc.meet_url || "" : p.location || "" })}"><i>📅</i>${t("Add to calendar")}</a>
       <button class="qa" id="rs" ${canResched ? "" : "disabled"}><i>🔁</i>${t("Reschedule")}</button>
-      ${where ? `<a class="qa" target="_blank" rel="noopener" href="${esc(where.href)}"><i>${svc.mode === "online" ? "🎥" : "📍"}</i>${where.label}</a>` : `<button class="qa" disabled><i>📍</i>${t("Directions")}</button>`}
+      ${where ? `<a class="qa" target="_blank" rel="noopener" href="${esc(where.href)}"><i>${svc.mode === "online" ? "🎥" : "📍"}</i>${where.label}</a>` : visit && p.whatsapp ? `<a class="qa" target="_blank" rel="noopener" href="${waLink(p.whatsapp, `Hi ${firstName(p.display_name)}, about my ${svc.name} on ${fmtDate(start, tz)} at ${fmtTime(start, tz)}: `)}"><i>💬</i>${t("Message {name}", { name: esc(firstName(p.display_name)) })}</a>` : `<button class="qa" disabled><i>📍</i>${t("Directions")}</button>`}
     </div>
     ${!canResched ? `<p class="tiny faint" style="text-align:center">Online rescheduling closes ${p.cutoff_hours} h before the start. Message ${esc(firstName(p.display_name))} instead.</p>` : ""}
     ${!HASH ? `<a class="link small" style="display:block;text-align:center" href="${icsUrl({ title:`${svc.name} with ${p.display_name}`, start, end, description:link })}" download="slot-pass.ics">Apple / Outlook calendar file</a>` : ""}
@@ -1560,6 +1611,12 @@ async function renderPass(id) {
   if (pd) pd.onclick = async () => { try { await api.claim(id, "transfer"); } catch {} toast("Thanks! The payment will be checked."); renderPass(id); };
   const sp = document.getElementById("sharep");
   if (sp) sp.onclick = async () => { const text = `My Slot Pass — ${svc.name}, ${fmtDate(start, tz)} ${fmtTime(start, tz)}: ${link}`; try { if (navigator.share) return await navigator.share({ title:"Slot Pass", text, url:link }); } catch { return; } copy(link, "Pass link copied"); };
+  const ea = document.getElementById("eaddr"); if (ea) ea.onclick = () => {
+    const m = sheet(`<h3>${esc(t("Where should {name} come?", { name: firstName(p.display_name) }))}</h3>
+      <textarea class="input addr" id="na" rows="3" placeholder="${esc(t("Building, flat / villa no., area · gate code"))}">${esc(pass.address || savedAddr(p.handle))}</textarea>
+      <button class="btn block" id="nasave">${esc(t("Save address"))}</button>`);
+    m.el.querySelector("#nasave").onclick = async () => { const v = m.el.querySelector("#na").value.trim(); if (v.length < 6) return toast(t("Add a little more detail — building and flat or villa number."));
+      try { await api.setPlace(id, v); saveAddr(p.handle, v); m.close(); toast(t("Address saved ✓")); renderPass(id); } catch (e) { toast(errMsg(e)); } }; };
   const rs = document.getElementById("rs");
   if (rs && canResched) rs.onclick = async () => {
     const [hours, busy] = await Promise.all([api.hours(p.id), api.busy(p.handle, new Date(), new Date(Date.now() + 22 * 86400000))]);
@@ -1829,7 +1886,7 @@ function renderOnboarding() {
   // The playbook: the chosen business template, its bricks (on/off) and its checklist.
   const PBK = window.SlotPlaybooks; let pb = null, bricks = {}, todos = {};
   const choosePlaybook = (id) => { pb = PBK.byId(id); if (!pb) return; const o = pb.o;
-    prov.skin = pb.skin; prov.cutoff_hours = o.cut ?? 4;
+    prov.skin = pb.skin; prov.cutoff_hours = o.cut ?? 4; prov.travel_min = o.trv ?? (pb.svcs.includes("|home") ? 20 : 0);
     bricks = { reminders: true, cutoff: true, deposit: typeof o.dep === "number" && o.dep > 0, prepay: o.dep === "full", noshow: !!o.ns, buffer: !!o.buf, trial: !!o.trial,
       pack: pb.svcs.split(";").some((x) => +(x.split("|")[4] || 1) > 1), club: !!o.club, rebook: !!o.rebook, thanks: true, winback: !!o.rebook, birthday: !!o.club, gifts: !!o.gifts };
     todos = Object.fromEntries((o.todo || []).map((k) => [k, true]));
@@ -1946,7 +2003,8 @@ function renderOnboarding() {
       <input class="input" data-k="name" value="${esc(s.name)}" placeholder="Service name" aria-label="Service name">
       <div class="invnums"><label><input class="input" data-k="duration_min" type="number" min="5" step="5" inputmode="numeric" value="${s.duration_min}"><span>min</span></label>
         <label><input class="input" data-k="price" type="number" min="0" inputmode="decimal" value="${s.price}"><span>${esc(prov.currency)}</span></label>
-        ${draft.services.length > 1 ? `<button class="x" data-rm="${i}" aria-label="Remove">✕</button>` : ""}</div></div>`).join("")}
+        ${draft.services.length > 1 ? `<button class="x" data-rm="${i}" aria-label="Remove">✕</button>` : ""}</div>
+      <button class="inv-where" data-wh="${i}">${esc(whereLabel(s))} <span>›</span></button></div>`).join("")}
       <button class="link small" id="addsv">+ Add a service</button></div>
     <div class="onb-q">Open on</div>
     <div class="daypick">${[1, 2, 3, 4, 5, 6, 0].map((wd) => `<button class="${draft.hours.some((h) => h.weekday === wd) ? "on" : ""}" data-wd="${wd}">${WEEKDAYS[wd].slice(0, 2)}</button>`).join("")}</div>
@@ -1977,6 +2035,7 @@ function renderOnboarding() {
   const bindInv = () => {
     if (!draft) return;
     $app.querySelectorAll(".invrow input").forEach((i) => i.oninput = () => { readInv(); document.getElementById("next").disabled = !draft.services.every((s) => s.name); });
+    $app.querySelectorAll("[data-wh]").forEach((b) => b.onclick = () => { readInv(); const s = draft.services[+b.dataset.wh]; whereSheet(s, () => { if (isVisit(s) && !prov.travel_min) prov.travel_min = 20; draw(); }); });
     $app.querySelectorAll("[data-rm]").forEach((b) => b.onclick = () => { readInv(); const s = draft.services.splice(+b.dataset.rm, 1)[0]; draft.hours = draft.hours.filter((h) => h.svc !== s.key); draw(); });
     const add = document.getElementById("addsv"); if (add) add.onclick = () => { readInv(); draft.services.push({ key: "n" + Date.now(), name: "", duration_min: 60, price: 0, sessions: 1, mode: "venue", meet_url: "", kind: "appointment", capacity: 1, lastminute_pct: 0, lastminute_hours: 3 }); draw(); };
     const hs = document.getElementById("hs"), he = document.getElementById("he");
@@ -2200,9 +2259,10 @@ async function renderSetup(existing, isNew, seed, onDone) {
           </div>
           ${s.kind !== "class" && s.lastminute_pct ? `<label class="f"><span>Apply it when unsold this many hours before</span><input class="input" data-k="lastminute_hours" type="number" min="1" max="72" inputmode="numeric" value="${s.lastminute_hours || 3}"></label>` : ""}
           <div class="grid2">
-            <label class="f"><span>Where</span><select class="input" data-k="mode"><option value="venue" ${s.mode === "venue" ? "selected" : ""}>In person</option><option value="online" ${s.mode === "online" ? "selected" : ""}>Online</option><option value="home" ${s.mode === "home" ? "selected" : ""}>Home visit</option></select></label>
+            <label class="f"><span>Where</span><select class="input" data-k="mode"><option value="venue" ${s.mode === "venue" ? "selected" : ""}>In person</option><option value="online" ${s.mode === "online" ? "selected" : ""}>Online</option><option value="home" ${s.mode === "home" ? "selected" : ""}>I go to the client</option></select></label>
             ${s.mode === "online" ? `<label class="f"><span>Video link</span><input class="input" data-k="meet_url" value="${esc(s.meet_url || "")}" placeholder="https://meet.google.com/…"></label>` : "<span></span>"}
-          </div></div>`).join("")}
+          </div>
+          <div><span class="small" style="font-weight:600">Days</span>${dayChips(s.days, i)}</div></div>`).join("")}
       </section>
       <section class="card stack">
         <h3>When you work</h3>
@@ -2216,6 +2276,8 @@ async function renderSetup(existing, isNew, seed, onDone) {
           <label class="f"><span>Break between bookings (min)</span><input class="input" id="buf" type="number" min="0" max="120" step="5" value="${prov.buffer_min}"></label>
           <label class="f"><span>Self-reschedule until (hours before)</span><input class="input" id="cut" type="number" min="0" max="168" value="${prov.cutoff_hours ?? 4}"></label>
         </div>
+        ${services.some(isVisit) ? `<label class="f"><span>Travel time around visits (min)</span><input class="input" id="trv" type="number" min="0" max="240" step="5" value="${prov.travel_min || 0}"></label>
+        <p class="tiny faint">Kept free before and after every visit so you're never rushing across town.</p>` : ""}
         <label class="f"><span>Time zone</span><input class="input" id="tz" value="${esc(prov.timezone)}"></label>
       </section>
       <section class="card stack">
@@ -2243,6 +2305,7 @@ async function renderSetup(existing, isNew, seed, onDone) {
     Object.assign(prov, { display_name: v("dn").trim(), handle: DEMO ? prov.handle || "demo" : slugify(v("hd")), tagline: v("tg").trim(), whatsapp: digits(v("wa")), currency: v("cur"), skin: v("skin"),
       location: v("loc").trim(), maps_url: v("maps").trim(), review_url: v("rev").trim(),
       buffer_min: Math.max(0, Math.min(120, +v("buf") || 0)), cutoff_hours: Math.max(0, Math.min(168, +v("cut") || 0)), timezone: v("tz").trim() || prov.timezone });
+    if (document.getElementById("trv")) prov.travel_min = Math.max(0, Math.min(240, +v("trv") || 0));
     if (document.getElementById("txn")) Object.assign(prov, { tax_name: v("txn").trim().slice(0, 12) || null, tax_rate: Math.max(0, Math.min(30, Number(v("txr")) || 0)), tax_id: v("txi").trim() || null, prices_include_tax: document.getElementById("txinc").checked });
     if (document.getElementById("pl")) prov.payment_link = v("pl").trim();
     if (document.getElementById("upi")) prov.upi_id = v("upi").trim();
@@ -2255,6 +2318,7 @@ async function renderSetup(existing, isNew, seed, onDone) {
     const dn = document.getElementById("dn"), hd = document.getElementById("hd");
     dn.oninput = () => { if (!handleTouched && !DEMO) hd.value = slugify(dn.value); }; hd.oninput = () => { handleTouched = true; };
     document.getElementById("addsvc").onclick = () => { read(); services.push({ key:"n" + nk++, name:"", duration_min:60, price:0, sessions:1, mode:"venue", meet_url:"", kind:"appointment", capacity:1, lastminute_pct:0, lastminute_hours:3 }); draw(); };
+    bindDayChips(target, services, () => { read(); draw(); });
     target.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => { read(); const s = services.splice(+b.dataset.del, 1)[0]; hours = hours.filter((h) => h.svc !== s.key); draw(); });
     target.querySelectorAll("select[data-k='mode'],select[data-k='kind']").forEach((sel) => sel.onchange = () => { read(); draw(); });
     target.querySelectorAll("input[data-k='lastminute_pct']").forEach((inp) => inp.onchange = () => { read(); draw(); });
@@ -2287,7 +2351,7 @@ async function renderSetup(existing, isNew, seed, onDone) {
       try {
         const { id, created_at, ...pv } = prov;
         await api.saveSetup({ provider: pv, services: svcs.map((s) => ({ id: s.id, key: s.key, name: s.name.trim(), duration_min: Math.round(s.duration_min), price: s.price, sessions: Math.round(s.sessions), mode: s.mode || "venue", meet_url: s.meet_url || "",
-          kind: s.kind === "class" ? "class" : "appointment", capacity: s.kind === "class" ? Math.round(s.capacity || 2) : 1, lastminute_pct: Math.round(s.lastminute_pct || 0), lastminute_hours: Math.round(s.lastminute_hours || 3) })),
+          kind: s.kind === "class" ? "class" : "appointment", capacity: s.kind === "class" ? Math.round(s.capacity || 2) : 1, lastminute_pct: Math.round(s.lastminute_pct || 0), lastminute_hours: Math.round(s.lastminute_hours || 3), days: svcDays(s.days) })),
           hours: hours.map(({ weekday, start_time, end_time, svc }) => ({ weekday, start_time, end_time, svc: svc && svcs.some((s) => s.key === svc) ? svc : null })) });
         toast(isNew ? "Your link is live 🎉" : "Saved");
         if (isNew) renderLive(await api.myProvider()); else onDone && onDone();
@@ -2377,7 +2441,7 @@ async function renderDashboard(me) {
       <div class="tk ${k}" data-tk="${b.id}">
         <div class="tk-time"><b>${esc(fmtTime(b.starts_at, tz))}</b><span>${dur}m</span></div>
         <div class="tk-body">
-          <div class="row between" style="align-items:flex-start;gap:8px"><div style="min-width:0"><b class="nm">${esc(b.client_name)}</b><div class="small tk-svc"><span class="ch" title="Booked via ${esc(CHANNELS[b.channel] || "Web")}">${CH_ICON[b.channel] || "🌐"}</span> ${esc(s.name)}${(b.seats || 1) > 1 ? ` · ${b.seats} seats` : ""}</div></div><span class="tk-chip">${esc(chip(b))}</span></div>
+          <div class="row between" style="align-items:flex-start;gap:8px"><div style="min-width:0"><b class="nm">${esc(b.client_name)}</b><div class="small tk-svc"><span class="ch" title="Booked via ${esc(CHANNELS[b.channel] || "Web")}">${CH_ICON[b.channel] || "🌐"}</span> ${esc(s.name)}${(b.seats || 1) > 1 ? ` · ${b.seats} seats` : ""}${isVisit(s) ? " · 🚗" : ""}</div>${b.topic ? `<div class="tiny tk-topic">📘 ${esc(b.topic)}</div>` : ""}</div><span class="tk-chip">${esc(chip(b))}</span></div>
           <div class="tk-acts" id="acts-${b.id}" ${st.open === b.id ? "" : "hidden"}>${actionsFor(b, s)}</div>
         </div>
       </div></div>`;
@@ -2405,24 +2469,44 @@ async function renderDashboard(me) {
       <button class="btn xs ghost danger" data-act="cancel" data-id="${b.id}">Cancel</button>`;
     return actionsFor(b, s).replace(/btn sm/g, "btn xs");
   }
+  // Before and on the way to a session: the polite messages a good teacher or visiting pro sends, one tap each.
+  function visitStrip(b, s) {
+    const first = firstName(b.client_name), when = new Date(b.starts_at), mins = (+when - Date.now()) / 60000, visit = isVisit(s);
+    if (mins < -30 || (s.capacity || 1) > 1) return "";
+    const day = dayKey(partsInTz(when, tz)), tomorrow = addDays(todayIn(tz), 1), at = fmtTime(when, tz);
+    const topic = b.topic ? ` We'll work on: ${b.topic}.` : "";
+    const msgs = [];
+    if (day >= tomorrow) msgs.push(["🗓", day === tomorrow ? "See you tomorrow" : "Confirm", `Hi ${first}, just confirming ${day === tomorrow ? "tomorrow" : fmtDate(when, tz, { weekday:"long", day:"numeric", month:"short" })} at ${at} — ${s.name}${visit ? " at your place" : ""}.${topic} See you then 🙂`]);
+    if (mins > 0 && mins < 18 * 60) msgs.push(["⏰", "In 1 hour", visit ? `Hi ${first}, I'll be with you in about an hour, at ${at}. Please make sure someone is home 🙏${topic}` : `Hi ${first}, a gentle reminder: we start in about an hour, at ${at}.${topic} See you soon!`]);
+    if (visit && mins < 3 * 60) { [10, 20, 30].forEach((eta) => msgs.push(["🚗", `On my way · ${eta}m`, `Hi ${first}, I'm on my way 🚗 — about ${eta} minutes.`])); msgs.push(["👋", "I've arrived", `Hi ${first}, I've arrived 👋`]); }
+    const addr = b.address || "", pin = (addr.match(/https:\/\/maps\.google\.com\/\?q=\S+/) || [])[0], text = addr.replace(/\s*https:\/\/maps\.google\.com\/\?q=\S+/, "").trim();
+    const maps = pin || (text ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}` : "");
+    return `<div class="visit-strip">
+      ${visit ? `<div class="vs-addr">${addr ? `<span>📍 ${esc(text || "Pinned location")}</span><a class="btn sm" target="_blank" rel="noopener" href="${esc(maps)}">Navigate</a>`
+        : `<span class="rose-t">📍 No address yet</span><a class="btn sm ghost" target="_blank" rel="noopener" href="${waLink(b.client_phone, `Hi ${first}, could you share the address for ${fmtDate(when, tz, { weekday:"short", day:"numeric", month:"short" })} at ${at}? You can add it on your pass: ${passLink(b.id)} 🙏`)}">Ask for it</a>`}</div>` : ""}
+      ${msgs.length ? `<div class="vs-msgs">${msgs.map(([i, l, m]) => `<a class="vs-msg" target="_blank" rel="noopener" href="${waLink(b.client_phone, m)}"><i>${i}</i>${esc(l)}</a>`).join("")}</div>` : ""}
+    </div>`;
+  }
   function actionsFor(b, s) {
     const pl = passLink(b.id);
     if (b.status === "held") return `<button class="btn sm" data-act="confirm" data-id="${b.id}">Confirm now</button><button class="btn sm ghost danger" data-act="release" data-id="${b.id}">Release</button>`;
     const remind = `Hi ${firstName(b.client_name)}, a reminder of your ${s.name} with ${me.display_name} on ${fmtDate(b.starts_at, tz, { weekday:"long", day:"numeric", month:"short" })} at ${fmtTime(b.starts_at, tz)}. Your Slot Pass: ${pl}`;
     const thanks = `Thank you for coming today, ${firstName(b.client_name)}! 🙏${me.review_url ? ` If you have 30 seconds, a quick review means a lot: ${me.review_url}` : ""} Book your next ${skin.session.toLowerCase()} anytime: ${link}`;
-    if (b.status === "confirmed") return `
+    if (b.status === "confirmed") return `${visitStrip(b, s)}
       ${b.payment_status === "verify" ? `<button class="btn sm amber" data-act="pv_ok" data-id="${b.id}">✓ ${money(b.deposit || b.amount, me.currency)} received</button><button class="btn sm ghost" data-act="pv_no" data-id="${b.id}">Not received</button>` : ""}
       ${b.payment_status === "refund_due" ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="${waLink(b.client_phone, `Hi ${firstName(b.client_name)}, your payment of ${money(b.prepaid, me.currency)} reached us just after that time was taken — sorry! I'll refund you today, or we can pick another time. 🙏`)}">Message about refund</a>` : ""}
       <button class="btn sm" data-act="done" data-id="${b.id}">✓ Complete</button>
       ${!b.paid && leftToPay(b) ? `<button class="btn sm ghost" data-act="paid" data-id="${b.id}">Mark paid</button>` : ""}
       <a class="btn sm wa" target="_blank" rel="noopener" href="${waLink(b.client_phone, remind)}">Send pass</a>
       <button class="btn sm ghost" data-act="move" data-id="${b.id}">Reschedule</button>
+      <button class="btn sm ghost" data-act="topic" data-id="${b.id}">📘 ${b.topic ? "Edit topic" : "Add topic"}</button>
       <button class="btn sm ghost" data-act="noshow" data-id="${b.id}">No-show</button>
       <button class="btn sm ghost danger" data-act="cancel" data-id="${b.id}">Cancel</button>`;
     if (b.status === "completed") return `<a class="btn sm wa" target="_blank" rel="noopener" href="${waLink(b.client_phone, thanks)}">Thank & ask for review</a>`;
     return `<a class="btn sm ghost" target="_blank" rel="noopener" href="${waLink(b.client_phone, `Hi ${firstName(b.client_name)}! `)}">WhatsApp</a>`;
   }
 
+  const recentTopics = (list) => [...new Set(list.filter((x) => x.topic).sort((a, z) => z.starts_at.localeCompare(a.starts_at)).map((x) => x.topic))].slice(0, 6);
   async function act(id, kind, el) {
     const list = await api.bookings(new Date(Date.now() - 400 * 86400000), new Date(Date.now() + 120 * 86400000));
     const b = list.find((x) => x.id === id); if (!b) return;
@@ -2435,6 +2519,17 @@ async function renderDashboard(me) {
         const t = sheet(`<h3>Payment not found</h3><p class="small muted">The slot stays booked. Ask ${esc(firstName(b.client_name))} to check — or cancel it if they don't reply.</p>
           <a class="btn block wa" target="_blank" rel="noopener" href="${waLink(b.client_phone, `Hi ${firstName(b.client_name)}, I couldn't find your ${money(b.deposit || b.amount, me.currency)} payment for ${fmtDate(b.starts_at, tz, { weekday:"short", day:"numeric", month:"short" })} at ${fmtTime(b.starts_at, tz)}. Could you check? You can pay here: ${passLink(b.id)} 🙏`)}">Ask on WhatsApp</a>`);
         t.el.querySelector("a").addEventListener("click", () => setTimeout(t.close, 300)); }
+      if (kind === "topic") {
+        const m = sheet(`<h3>Topic for ${esc(firstName(b.client_name))}'s ${esc(skin.session.toLowerCase())}</h3>
+          <p class="small muted">${esc(fmtDate(b.starts_at, tz, { weekday:"long", day:"numeric", month:"short" }))} at ${esc(fmtTime(b.starts_at, tz))}. They see it on their pass and in your reminders, so they come prepared.</p>
+          <input class="input" id="tp" maxlength="200" value="${esc(b.topic || "")}" placeholder="e.g. Fractions · Chapter 4 reading · Past paper 2023">
+          <div class="chips">${recentTopics(list).map((x) => `<button class="chipb" data-tp="${esc(x)}">${esc(x)}</button>`).join("")}</div>
+          <button class="btn block" id="tpsave">Save topic</button>`);
+        m.el.querySelectorAll("[data-tp]").forEach((c) => c.onclick = () => { m.el.querySelector("#tp").value = c.dataset.tp; });
+        m.el.querySelector("#tpsave").onclick = async () => { const v = m.el.querySelector("#tp").value.trim().slice(0, 200);
+          try { await api.updateBooking(id, { topic: v || null }); m.close(); toast(v ? "Topic saved 📘" : "Topic removed"); draw(); } catch (e) { toast(errMsg(e)); } };
+        return;
+      }
       if (kind === "unblock") { await api.updateBooking(id, { status: "cancelled" }); toast("Time is open again"); }
       if (kind === "confirm") { await api.updateBooking(id, { status: "confirmed", hold_expires_at: null }); toast("Confirmed"); }
       if (kind === "release") { await api.updateBooking(id, { status: "released" }); toast("Released"); }
@@ -2552,11 +2647,22 @@ async function renderDashboard(me) {
   const snapshot = (b) => ({ status: b.status, paid: !!b.paid, pay_method: b.pay_method || null });
 
   // Ask how they paid with four big buttons. complete=true also marks the visit done.
+  // A receipt, not a demand: what was done, what it costs, and the easiest ways to pay.
+  function receiptText(b) {
+    const sv = svcMap()[b.service_id] || { name: skin.session }, due = leftToPay(b), first = firstName(b.client_name);
+    const ways = [me.upi_id ? `UPI: ${me.upi_id}` : "", me.payment_link ? `Pay online: ${me.payment_link}` : ""].filter(Boolean);
+    return `Hi ${first}, thank you for today 🙏\n\n🧾 *${sv.name}* · ${fmtDate(b.starts_at, tz, { weekday:"short", day:"numeric", month:"short" })}${b.topic ? `\n📘 ${b.topic}` : ""}\nAmount: *${money(due, me.currency)}*\n\n${ways.length ? ways.join("\n") + "\n" : ""}Receipt & details: ${passLink(b.id)}\n\n— ${me.display_name}`;
+  }
   function payHow(b, complete) {
     const s = sheet(`<h3>${complete ? `${esc(firstName(b.client_name))} is done ✓` : `Mark ${esc(firstName(b.client_name))} as paid`}</h3>
       <p class="small muted">${money(leftToPay(b), me.currency)}${Number(b.prepaid) ? ` left (deposit ${money(b.prepaid, me.currency)} already in)` : ""} — how did they pay?</p>
       <div class="paygrid">${PAY.map(([k, i, l]) => `<button class="payb" data-pm="${k}"><i>${i}</i>${esc(l)}</button>`).join("")}</div>
-      ${complete ? `<button class="btn block ghost" data-pm="later">Not paid yet — remind me</button>` : ""}`);
+      ${complete && digits(b.client_phone).length >= 8 ? `<a class="btn block wa" id="rcpt" target="_blank" rel="noopener" href="${waLink(b.client_phone, receiptText(b))}">🧾 Not paid yet — send a receipt</a>
+        <p class="tiny faint" style="text-align:center;margin-top:-4px">A polite receipt with a pay link. No awkward asking.</p>` : ""}
+      ${complete ? `<button class="btn block ghost" data-pm="later">Not paid yet — remind me later</button>` : ""}`);
+    const rc = s.el.querySelector("#rcpt"); if (rc) rc.addEventListener("click", async () => { const before = snapshot(b);
+      try { await api.updateBooking(b.id, { status: "completed" }); } catch (e) { return toast(errMsg(e)); }
+      setTimeout(s.close, 300); await draw(); undoToast(`Receipt sent · ${money(leftToPay(b), me.currency)} due`, () => api.updateBooking(b.id, before)); });
     s.el.querySelectorAll("[data-pm]").forEach((x) => x.onclick = async () => {
       const m = x.dataset.pm, before = snapshot(b);
       const patch = m === "later" ? { status: "completed" } : { ...(complete ? { status: "completed" } : {}), paid: true, pay_method: m };
@@ -2719,7 +2825,7 @@ async function renderDashboard(me) {
     const today = todayIn(tz), prepay = (price) => payPolicy(me) !== "venue" && price > 0;
     const busyAhead = () => busy31 || (busy31 = busyAll(dayBoundsUtc(today, tz)[0], dayBoundsUtc(addDays(today, 32), tz)[0]));
     const slotsFor = async (k) => { const busy = await busyAhead();
-      return activeSvcs().flatMap((svc) => computeSlots({ key: k, hours, service: svc, busy, tz, buffer: me.buffer_min }).filter((x) => +x.start > Date.now() + 15 * 60000)
+      return activeSvcs().flatMap((svc) => computeSlots({ key: k, hours, service: svc, busy, tz, buffer: me.buffer_min, travel: me.travel_min || 0, services: activeSvcs() }).filter((x) => +x.start > Date.now() + 15 * 60000)
         .map((x) => ({ starts_at: new Date(x.start).toISOString(), service_id: svc.id, service_name: svc.name, price: Number(svc.price) })))
         .filter((x) => !fake || x.starts_at !== fake.starts_at).sort((a, z) => a.starts_at.localeCompare(z.starts_at)); };
     const info = () => fake && { ...fake, held: prepay(fake.price), deposit: depositFor(me, fake.price), pass: "(test booking)" };

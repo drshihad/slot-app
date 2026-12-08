@@ -3,7 +3,7 @@
 // the follow-ups that bring clients back, a loyalty club, and a short checklist of what the best operators do.
 // Everything is a Lego brick: owners keep, remove or add bricks. A few bricks are required (marked must) because the trade depends on them.
 //
-// Service:  "Name|minutes|price|capacity|sessions|mode"   price in US$ (scaled to local prices), capacity >1 = group class, sessions >1 = pass/package, mode venue|online|home
+// Service:  "Name|minutes|price|capacity|sessions|mode|days"   days = weekdays it runs, e.g. "1,3" (Mon, Wed); blank = every open day   price in US$ (scaled to local prices), capacity >1 = group class, sessions >1 = pass/package, mode venue|online|home
 // Hours:    "1-5 9-18|6 10-14"   days 0=Sun…6=Sat, hours 24h (9.5 = 9:30)
 // Options:  dep: deposit % (0 = pay at the visit, "full" = pay in full) · cut: hours before they can cancel/move · buf: minutes between clients
 //           ns: no-show fee % · club: rewards|membership|stamps|"" · rebook: typical days between visits · trial / pkg: extra services
@@ -82,7 +82,7 @@
   // ---------------- Kids & education ----------------
   T("afterschool", "🎒", "After-school classes", "tutor", "kids", "Homework club|90|15|15;STEM club|60|20|12;Art club|60|18|12;Monthly (3 days a week)|90|160|15|12", "1-5 14-18", { dep: "full", cut: 12, club: "membership", rebook: 7, todo: ["guardian", "pickup", "medical", "progress"], must: ["guardian", "pickup"], terms: ["Student", "Students", "Class"] }, "after school club enrichment");
   T("tuition", "📚", "Tuition centre", "tutor", "kids", "Maths (group)|60|20|8;English (group)|60|20|8;Science (group)|60|20|8;1-on-1 tuition|60|45;Monthly package|60|150|8|8", "1-5 15-20|6 9-14", { dep: "full", cut: 12, club: "membership", rebook: 7, trial: "Free assessment|30|0", todo: ["guardian", "progress"], must: ["guardian"], terms: ["Student", "Students", "Class"] }, "coaching centre tutoring");
-  T("hometutor", "✏️", "Home / online tutor", "tutor", "kids", "1-on-1 lesson|60|35;Online lesson|60|30|1|1|online;Exam crash course|90|60;10-lesson pack|60|300|1|10", "1-5 15-21|6 9-17", { dep: "full", cut: 12, club: "membership", rebook: 7, todo: ["guardian", "progress"], terms: ["Student", "Students", "Lesson"] }, "private tutor");
+  T("hometutor", "✏️", "Private tutor / teacher", "tutor", "kids", "Lesson at my place|60|30|1|1|venue|1,2,3;Lesson at your home|60|45|1|1|home|4,6;Online lesson|60|25|1|1|online;Homework help|30|15|1|1|venue|1,2,3;Exam revision|90|50;Monthly package (8 lessons)|60|220|1|8", "1-5 15-20|6 9-14", { dep: "full", cut: 12, trv: 20, club: "membership", rebook: 7, trial: "Free first meeting|30|0", todo: ["guardian", "topics", "payterms", "visitrules", "progress"], must: ["guardian"], terms: ["Student", "Students", "Lesson"] }, "private tutor school teacher home tuition tutor at home teacher after school maths tutor english tutor");
   T("language", "🗣", "Language school", "tutor", "kids", "Group class|90|25|10;Private lesson|60|45|1|1|online;Conversation club|60|15|12;Level course (12 classes)|90|260|10|12", "1-5 9-21|6 9-14", { dep: "full", cut: 12, club: "membership", rebook: 7, trial: "Free level test|20|0|1|1|online", todo: ["progress"], terms: ["Student", "Students", "Class"] }, "english arabic french spanish classes");
   T("coding", "🤖", "Coding & robotics for kids", "tutor", "kids", "Scratch coding (7–10)|60|25|8;Python (11–15)|90|30|8;Robotics lab|90|35|8;Term (10 classes)|90|280|8|10", "1-5 15-19|6 9-14", { dep: "full", cut: 12, club: "membership", rebook: 7, trial: "Free trial class|60|0|8", todo: ["guardian", "progress"], must: ["guardian"], terms: ["Student", "Students", "Class"] }, "stem robotics lego coding");
   T("abacus", "🧮", "Abacus & mental maths", "tutor", "kids", "Abacus class|60|15|12;Level exam prep|60|20|10;Monthly (8 classes)|60|100|12|8", "1-5 16-19|6 10-13", { dep: "full", cut: 12, club: "membership", rebook: 7, todo: ["guardian", "progress"], must: ["guardian"], terms: ["Student", "Students", "Class"] }, "mental arithmetic vedic maths");
@@ -92,7 +92,7 @@
   T("quran", "📖", "Quran & Arabic classes", "tutor", "kids", "Quran recitation (kids)|45|15|8;Tajweed|60|20|8;1-on-1 online|30|20|1|1|online;Monthly (12 classes)|45|150|8|12", "0-6 16-21", { dep: "full", cut: 12, club: "membership", rebook: 3, todo: ["guardian", "progress"], terms: ["Student", "Students", "Class"] }, "quran teacher hifz arabic");
 
   // ---------------- Music, dance & arts ----------------
-  T("music", "🎹", "Music lessons", "tutor", "arts", "Piano lesson|45|40;Guitar lesson|45|40;Violin lesson|45|45;Online lesson|45|35|1|1|online;Term (10 lessons)|45|360|1|10", "1-5 14-21|6 9-17", { dep: "full", cut: 24, club: "membership", rebook: 7, trial: "Trial lesson|30|0", todo: ["guardian", "progress", "recital"], terms: ["Student", "Students", "Lesson"] }, "piano guitar drums violin music school");
+  T("music", "🎹", "Music lessons", "tutor", "arts", "Piano lesson|45|40;Guitar lesson|45|40;Violin lesson|45|45;Lesson at your home|45|55|1|1|home;Online lesson|45|35|1|1|online;Term (10 lessons)|45|360|1|10", "1-5 14-21|6 9-17", { dep: "full", cut: 24, club: "membership", rebook: 7, trial: "Trial lesson|30|0", todo: ["guardian", "progress", "recital"], terms: ["Student", "Students", "Lesson"] }, "piano guitar drums violin music school");
   T("vocal", "🎤", "Vocal coach", "tutor", "arts", "Singing lesson|45|45;Online lesson|45|40|1|1|online;Audition prep|60|70;5-lesson pack|45|200|1|5", "1-6 11-21", { dep: "full", cut: 24, club: "membership", rebook: 7, todo: ["progress"], terms: ["Student", "Students", "Lesson"] }, "singing teacher voice");
   T("dance", "🩰", "Dance academy", "tutor", "arts", "Ballet (kids)|45|20|14;Hip hop|60|20|16;Bharatanatyam|60|20|12;Salsa (adults)|60|20|20;Monthly (8 classes)|60|140|16|8", "1-5 16-21|6 9-14", { dep: "full", cut: 12, club: "membership", rebook: 3, trial: "Free trial class|60|0|16", todo: ["guardian", "kit", "recital"], terms: ["Dancer", "Dancers", "Class"] }, "ballet hip hop salsa kathak dance school");
   T("art", "🖌", "Art & painting classes", "tutor", "arts", "Kids art class|60|20|10;Adult painting|120|35|10;Sip & paint|150|45|20;Private lesson|60|50", "1-6 10-21", { dep: "full", cut: 24, club: "stamps", rebook: 7, todo: ["kit"], terms: ["Student", "Students", "Class"], gifts: true }, "drawing painting art studio");
@@ -161,6 +161,9 @@
     intake: ["📋", "Intake form", "Collect history, goals and allergies before the first visit — the visit starts faster and safer."],
     recall: ["🔔", "Recall reminders", "Remind clients when their next check or service is due."],
     crisis: ["🆘", "Crisis contacts", "Share emergency numbers on the booking page."],
+    topics: ["🗓", "Plan each session's topic", "Add the topic to each booking — parents see it on the pass and in the reminder, and arrive prepared."],
+    payterms: ["🤝", "Agree how you get paid", "Monthly package paid upfront, or pay per lesson when booking. Slot sends the reminders and receipts, so you never have to ask."],
+    visitrules: ["🚪", "Home-visit rules", "An adult at home, a quiet table ready, and the exact address and gate code saved on the booking."],
     progress: ["📈", "Progress notes", "Short notes after each session; share progress every few weeks. It is why people renew."],
     photos: ["📷", "Before & after photos", "With permission — they sell your work and protect you in disputes."],
     aftercare: ["🧴", "Aftercare message", "Send care tips on WhatsApp right after the visit."],
@@ -202,9 +205,10 @@
   const FX = { USD: 1, AED: 3.5, SAR: 3.5, QAR: 3.5, OMR: 0.35, BHD: 0.35, KWD: 0.3, INR: 25, GBP: 0.8, EUR: 0.9, SGD: 1.3, NGN: 1200, KES: 90, ZAR: 12, GHS: 10 };
   const nice = (v) => { if (v <= 0) return 0; const step = v < 20 ? 1 : v < 100 ? 5 : v < 500 ? 10 : v < 2000 ? 50 : v < 10000 ? 100 : 500; return Math.max(step, Math.round(v / step) * step); };
   const price = (usd, cur) => nice(usd * (FX[cur] || 1));
-  const services = (pb, cur) => pb.svcs.split(";").map((s, i) => { const [name, min, usd, cap, ses, mode] = s.split("|");
+  const services = (pb, cur) => pb.svcs.split(";").map((s, i) => { const [name, min, usd, cap, ses, mode, dd] = s.split("|");
     const capacity = Math.max(1, +cap || 1); return { key: pb.id + i, name, duration_min: Math.min(480, +min || 60), price: price(+usd || 0, cur), capacity, kind: capacity > 1 ? "class" : "appointment",
-      sessions: Math.max(1, +ses || 1), mode: mode || "venue", meet_url: "", lastminute_pct: 0, lastminute_hours: 3 }; });
+      sessions: Math.max(1, +ses || 1), mode: mode || "venue", meet_url: "", lastminute_pct: 0, lastminute_hours: 3,
+      days: dd ? dd.split(",").map(Number).filter((x) => x >= 0 && x <= 6) : null }; });
   const hhmm = (h) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
   const hours = (spec, off = []) => spec.split("|").flatMap((part) => { const [d, t] = part.trim().split(" "), [a, b] = d.split("-").map(Number), [s, e] = t.split("-").map(Number);
     const days = []; for (let x = a; x <= (b ?? a); x++) days.push(x);
