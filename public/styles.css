@@ -968,3 +968,53 @@ textarea.input.addr{resize:vertical;min-height:64px;line-height:1.4}
 .pr-opt.soon{opacity:.55;border-style:dashed;cursor:default}
 :root[data-theme=dark] .pr-opt.on,:root[data-theme=dark] .pc.on{background:#173A30}
 :root[data-theme=dark] .pr-sub{background:#16221E}
+
+/* ---------- v19 Money: split payments, money in, invoices ---------- */
+.tp-due{display:flex;align-items:baseline;justify-content:space-between;padding:12px 14px;border-radius:14px;background:var(--forest);color:#fff}
+.tp-due span{font-family:var(--display);font-size:24px;font-weight:800}.tp-due small{opacity:.75;font-size:12.5px;font-family:var(--body);font-weight:500}
+.tp-line{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.tp-methods{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}.tp-methods::-webkit-scrollbar{display:none}
+.tp-m{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:38px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--paper);font-size:13px;font-weight:600}
+.tp-m i{font-style:normal}.tp-m.on{background:var(--forest);color:#fff;border-color:var(--forest)}
+.tp-amt{position:relative;flex:1;display:block}.tp-amt .input{padding-inline-end:52px;font-size:18px;font-weight:700}.tp-amt span{position:absolute;inset-inline-end:14px;top:50%;transform:translateY(-50%);color:var(--ink-3);font-size:13px;font-weight:600}
+.tp-ref{flex:1;min-width:0}
+.tp-left{text-align:center;font-size:13.5px;font-weight:700;padding:8px;border-radius:10px}
+.tp-left.ok{background:var(--mint);color:var(--forest)}.tp-left.open{background:var(--amber-soft);color:#8A5A00}.tp-left.over{background:var(--rose-soft);color:var(--rose)}
+.mi-tabs{margin:2px 0 4px}.mi-tabs button{font-size:13px}
+.mi-list{display:flex;flex-direction:column;gap:6px}
+.mi-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.mi-row .grow{flex:1;min-width:0}.mi-row b{display:block;font-size:14px}.mi-row small{display:block;color:var(--ink-3);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mi-ic{font-size:18px;width:26px;text-align:center}
+.inv-link{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);text-decoration:none;box-shadow:var(--shadow)}
+.inv-link span{font-size:22px}.inv-link b{flex:1}.inv-link em{font-style:normal;opacity:.5;font-size:20px}
+/* the invoice: a wallet pass */
+.inv-wrap{max-width:460px}
+.inv-card{position:relative;padding:22px 20px 20px;border-radius:26px;color:#fff;background:radial-gradient(120% 80% at 0% 0%,#1C5A4B 0%,#0F3D33 55%,#0B2C25 100%);box-shadow:0 30px 60px -28px rgba(15,61,51,.75);display:flex;flex-direction:column;gap:14px;overflow:hidden}
+.inv-card.due{background:radial-gradient(120% 80% at 0% 0%,#5A4A1C 0%,#3D300F 60%,#2C220B 100%)}
+.inv-card.credit{background:radial-gradient(120% 80% at 0% 0%,#5A1C2A 0%,#3D0F1A 60%,#2C0B12 100%)}
+.inv-card::after{content:"";position:absolute;inset:-40% -30% auto auto;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(255,181,71,.22),transparent 65%);pointer-events:none}
+.iv-top{display:flex;align-items:center;gap:12px}
+.iv-logo{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:rgba(255,255,255,.14);font-family:var(--display);font-weight:800;font-size:16px}
+.iv-biz{flex:1;min-width:0}.iv-biz b{display:block;font-size:16px}.iv-biz small{display:block;opacity:.7;font-size:12px}
+.iv-kind{font-size:22px}
+.iv-title{font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;font-weight:800;opacity:.85}
+.iv-total small{display:block;opacity:.7;font-size:12px}.iv-total b{display:block;font-family:var(--display);font-size:40px;line-height:1.05;letter-spacing:-.02em}
+.iv-state{display:inline-block;margin-top:6px;font-size:12.5px;font-weight:700;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.14)}.iv-state em{font-style:normal;color:#FFCF85}
+.iv-meta{display:grid;grid-template-columns:1fr 1fr;gap:10px}.iv-meta small,.iv-parties small,.iv-pays small{display:block;opacity:.6;font-size:11px;text-transform:uppercase;letter-spacing:.08em}.iv-meta b{font-size:14px}
+.inv-card .pass-tear::before,.inv-card .pass-tear::after{background:var(--paper)}
+.iv-lines{display:flex;flex-direction:column;gap:8px}
+.iv-line{display:flex;justify-content:space-between;gap:12px}.iv-line b{font-size:14px}.iv-line small{display:block;opacity:.65;font-size:12px}.iv-line s{opacity:.55;font-size:12px;font-weight:500}
+.iv-sum{display:flex;flex-direction:column;gap:4px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.25)}
+.iv-r{display:flex;justify-content:space-between;font-size:13.5px;opacity:.9}.iv-r.big{font-size:17px;opacity:1;font-weight:800;margin-top:4px}.iv-r small{opacity:.6;font-weight:500;font-size:11px}
+.iv-pays div{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.iv-pay{font-size:12.5px;font-weight:700;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.12);color:#fff;text-decoration:none}
+.iv-parties{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:12.5px}.iv-parties b{display:block;font-size:13.5px}.iv-parties span{display:block;opacity:.75}
+.iv-qr{display:flex;align-items:center;gap:14px}.iv-qr small{opacity:.7;font-size:12px}
+.iv-actions{display:flex;flex-direction:column;gap:10px}
+@media print{
+  body{background:#fff!important}body::before{display:none!important}
+  .no-print,.banner,.powered,.dock,#toast{display:none!important}
+  .inv-card{box-shadow:none;color:#10201C;background:#fff!important;border:1px solid #ddd;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .inv-card::after{display:none}.iv-logo,.iv-state,.iv-pay{background:#F1EEE6!important;color:#10201C!important}.iv-state em{color:#8A5A00}
+  .iv-sum{border-top-color:#ccc}.inv-card .pass-tear::before,.inv-card .pass-tear::after{background:#fff}
+}
+:root[data-theme=dark] .tp-m{background:#0F1916}:root[data-theme=dark] .tp-left.open{background:#3A2D14;color:#FFCF85}

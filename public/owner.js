@@ -1180,7 +1180,7 @@ async function renderDashboard(me) {
     <button data-dock="today"><i>◷</i>${t("Today")}</button>
     <button data-dock="share"><i>↗</i>${t("Share")}</button>
     <button data-dock="plus" class="plus" aria-label="Add or act"><i>＋</i></button>
-    <button data-dock="cash"><i>${esc(curSym.length === 1 ? curSym : "¤")}</i>${t("Cash-up")}</button>
+    <button data-dock="cash"><i>${esc(curSym.length === 1 ? curSym : "¤")}</i>${t("Money in")}</button>
     ${ROLE !== "staff" ? `<button data-dock="clients"><i>☺</i>${esc(t(skin.clients))}</button>` : `<button data-dock="upcoming"><i>☰</i>${t("Upcoming")}</button>`}
   </nav>`;
   document.getElementById("theme").onclick = (e) => { const m = cycleTheme(); e.currentTarget.textContent = { auto: "◐", dark: "☾", light: "☀" }[m]; toast({ auto: "Theme follows your phone", dark: "Dark mode", light: "Light mode" }[m]); };
@@ -1300,13 +1300,15 @@ async function renderDashboard(me) {
       ${b.payment_status === "verify" ? `<button class="btn sm amber" data-act="pv_ok" data-id="${b.id}">✓ ${money(b.deposit || b.amount, me.currency)} received</button><button class="btn sm ghost" data-act="pv_no" data-id="${b.id}">Not received</button>` : ""}
       ${b.payment_status === "refund_due" ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="${waLink(b.client_phone, `Hi ${firstName(b.client_name)}, your payment of ${money(b.prepaid, me.currency)} reached us just after that time was taken — sorry! I'll refund you today, or we can pick another time. 🙏`)}">Message about refund</a>` : ""}
       <button class="btn sm" data-act="done" data-id="${b.id}">✓ Complete</button>
-      ${!b.paid && leftToPay(b) ? `<button class="btn sm ghost" data-act="paid" data-id="${b.id}">Mark paid</button>` : ""}
+      ${!b.paid && leftToPay(b) ? `<button class="btn sm ghost" data-act="paid" data-id="${b.id}">💵 Take payment</button>` : ""}
       <a class="btn sm wa" target="_blank" rel="noopener" href="${waLink(b.client_phone, remind)}">Send pass</a>
       <button class="btn sm ghost" data-act="move" data-id="${b.id}">Reschedule</button>
+      <button class="btn sm ghost" data-act="invoice" data-id="${b.id}">🧾 Invoice</button>
       <button class="btn sm ghost" data-act="topic" data-id="${b.id}">📘 ${b.topic ? "Edit topic" : "Add topic"}</button>
       <button class="btn sm ghost" data-act="noshow" data-id="${b.id}">No-show</button>
       <button class="btn sm ghost danger" data-act="cancel" data-id="${b.id}">Cancel</button>`;
-    if (b.status === "completed") return `<a class="btn sm wa" target="_blank" rel="noopener" href="${waLink(b.client_phone, thanks)}">Thank & ask for review</a>`;
+    if (b.status === "completed") return `<a class="btn sm wa" target="_blank" rel="noopener" href="${waLink(b.client_phone, thanks)}">Thank & ask for review</a>
+      ${!b.paid && leftToPay(b) ? `<button class="btn sm" data-act="paid" data-id="${b.id}">💵 Take payment</button>` : ""}<button class="btn sm ghost" data-act="invoice" data-id="${b.id}">🧾 Invoice</button>`;
     return `<a class="btn sm ghost" target="_blank" rel="noopener" href="${waLink(b.client_phone, `Hi ${firstName(b.client_name)}! `)}">WhatsApp</a>`;
   }
 
@@ -1317,9 +1319,13 @@ async function renderDashboard(me) {
     try {
       if (kind === "done") return completeFlow(b);
       if (kind === "paid") return payHow(b, false);
+      if (kind === "invoice") return invoiceSheet(b);
       if (kind === "noshow") return noShowFlow(b);
-      if (kind === "pv_ok") { const dep = Number(b.deposit) || Number(b.amount); await api.updateBooking(id, { payment_status: "paid", prepaid: dep, paid: dep >= Number(b.amount) }); toast(`${money(dep, me.currency)} confirmed ✓`); }
-      if (kind === "pv_no") { await api.updateBooking(id, { payment_status: "pending" });
+      if (kind === "pv_ok") { const pend = (await api.payments(id)).filter((r) => r.status === "pending");
+        if (pend.length) { for (const r of pend) await api.setPayment(r.id, { status: "verified", verified_at: new Date().toISOString() }); toast(`${money(pend.reduce((a, r) => a + Number(r.amount), 0), me.currency)} confirmed ✓`); }
+        else { const dep = Number(b.deposit) || Number(b.amount); await api.updateBooking(id, { payment_status: "paid", prepaid: dep, paid: dep >= Number(b.amount) }); toast(`${money(dep, me.currency)} confirmed ✓`); } }
+      if (kind === "pv_no") { const pend = (await api.payments(id)).filter((r) => r.status === "pending"); for (const r of pend) await api.setPayment(r.id, { status: "rejected" });
+        await api.updateBooking(id, { payment_status: "pending" });
         const t = sheet(`<h3>Payment not found</h3><p class="small muted">The slot stays booked. Ask ${esc(firstName(b.client_name))} to check — or cancel it if they don't reply.</p>
           <a class="btn block wa" target="_blank" rel="noopener" href="${waLink(b.client_phone, `Hi ${firstName(b.client_name)}, I couldn't find your ${money(b.deposit || b.amount, me.currency)} payment for ${fmtDate(b.starts_at, tz, { weekday:"short", day:"numeric", month:"short" })} at ${fmtTime(b.starts_at, tz)}. Could you check? You can pay here: ${passLink(b.id)} 🙏`)}">Ask on WhatsApp</a>`);
         t.el.querySelector("a").addEventListener("click", () => setTimeout(t.close, 300)); }
@@ -1437,7 +1443,9 @@ async function renderDashboard(me) {
           staff_id = hit && hit.staff && hit.staff[0] || (teamFor(crew(), svc)[0] || {}).id || null;
           if (!hit) toast("Everyone is busy then — added to " + ((team.find((m) => m.id === staff_id) || {}).name || "the team") + "'s day. Check for overlaps."); }
         else if (crew().length === 1) staff_id = crew()[0].id;
-        const b = await api.addBooking({ staff_id, service_id: svc.id, channel: "walkin", client_name: name, client_phone: phone, starts_at: start.toISOString(), ends_at: end.toISOString(), amount, paid: s.el.querySelector("#wpaid").checked, pay_method: s.el.querySelector("#wpaid").checked && amount ? "cash" : null });
+        const paidNow = s.el.querySelector("#wpaid").checked;
+        const b = await api.addBooking({ staff_id, service_id: svc.id, channel: "walkin", client_name: name, client_phone: phone, starts_at: start.toISOString(), ends_at: end.toISOString(), amount, paid: paidNow && !amount });
+        if (paidNow && amount > 0) await api.addPayments(b.id, [{ method: "cash", amount }]);
         s.close(); st.day = key; st.tab = "today"; await draw();
         if (phone.length >= 8) {
           const t = sheet(`<h3>Added ${esc(firstName(name))} ✓</h3><p class="small muted">Send their Slot Pass so your records and theirs stay in sync.</p>
@@ -1464,23 +1472,76 @@ async function renderDashboard(me) {
     const ways = [me.upi_id ? `UPI: ${me.upi_id}` : "", me.payment_link ? `Pay online: ${me.payment_link}` : ""].filter(Boolean);
     return `Hi ${first}, thank you for today 🙏\n\n🧾 *${sv.name}* · ${fmtDate(b.starts_at, tz, { weekday:"short", day:"numeric", month:"short" })}${b.topic ? `\n📘 ${b.topic}` : ""}\nAmount: *${money(due, me.currency)}*\n\n${ways.length ? ways.join("\n") + "\n" : ""}Receipt & details: ${passLink(b.id)}\n\n— ${me.display_name}`;
   }
+  // Take payment: one or several lines (cash + card, cash + UPI…). Each line goes into the money ledger.
   function payHow(b, complete) {
-    const s = sheet(`<h3>${complete ? `${esc(firstName(b.client_name))} is done ✓` : `Mark ${esc(firstName(b.client_name))} as paid`}</h3>
-      <p class="small muted">${money(leftToPay(b), me.currency)}${Number(b.prepaid) ? ` left (deposit ${money(b.prepaid, me.currency)} already in)` : ""} — how did they pay?</p>
-      <div class="paygrid">${PAY.map(([k, i, l]) => `<button class="payb" data-pm="${k}"><i>${i}</i>${esc(l)}</button>`).join("")}</div>
+    const due = Math.round(leftToPay(b) * 100) / 100, methods = deskMethods(me.currency);
+    const lines = [{ method: methods[0], amount: due, ref: "" }];
+    const s = sheet("");
+    const sum = () => Math.round(lines.reduce((a, l) => a + (Number(l.amount) || 0), 0) * 100) / 100;
+    const paint = () => { const left = Math.round((due - sum()) * 100) / 100;
+      s.el.querySelector(".stack").innerHTML = `<h3>${complete ? `${esc(firstName(b.client_name))} is done ✓` : `Take payment · ${esc(firstName(b.client_name))}`}</h3>
+      <div class="tp-due"><span>${money(due, me.currency)} <small>to collect</small></span>${Number(b.prepaid) ? `<small>${money(b.prepaid, me.currency)} already paid</small>` : ""}</div>
+      ${lines.map((l, i) => `<div class="tp-line"><div class="tp-methods">${methods.map((k) => `<button type="button" class="tp-m ${l.method === k ? "on" : ""}" data-li="${i}" data-m="${k}"><i>${PAY_METHODS[k][0]}</i>${esc(PAY_METHODS[k][1])}</button>`).join("")}</div>
+        <div class="row" style="gap:8px"><label class="tp-amt"><input class="input" type="number" min="0" step="0.01" inputmode="decimal" data-la="${i}" value="${l.amount}"><span>${esc(me.currency)}</span></label>
+          ${["card", "upi", "transfer"].includes(l.method) ? `<input class="input tp-ref" data-lr="${i}" maxlength="60" placeholder="Ref (optional)" value="${esc(l.ref)}">` : ""}
+          ${lines.length > 1 ? `<button class="x" data-lx="${i}" aria-label="Remove">✕</button>` : ""}</div></div>`).join("")}
+      ${lines.length < 4 ? `<button class="btn block ghost" id="tpsplit">＋ Split — pay the rest another way</button>` : ""}
+      <div class="tp-left ${left > 0.004 ? "open" : left < -0.004 ? "over" : "ok"}">${left > 0.004 ? `${money(left, me.currency)} still open${complete ? " — stays as due" : ""}` : left < -0.004 ? `${money(-left, me.currency)} more than due` : "✓ Fully covered"}</div>
+      <button class="btn block amber" id="tpgo" ${sum() <= 0 || left < -0.004 ? "disabled" : ""}>Record ${money(sum(), me.currency)}</button>
       ${complete && digits(b.client_phone).length >= 8 ? `<a class="btn block wa" id="rcpt" target="_blank" rel="noopener" href="${waLink(b.client_phone, receiptText(b))}">🧾 Not paid yet — send a receipt</a>
         <p class="tiny faint" style="text-align:center;margin-top:-4px">A polite receipt with a pay link. No awkward asking.</p>` : ""}
-      ${complete ? `<button class="btn block ghost" data-pm="later">Not paid yet — remind me later</button>` : ""}`);
-    const rc = s.el.querySelector("#rcpt"); if (rc) rc.addEventListener("click", async () => { const before = snapshot(b);
-      try { await api.updateBooking(b.id, { status: "completed" }); } catch (e) { return toast(errMsg(e)); }
-      setTimeout(s.close, 300); await draw(); undoToast(`Receipt sent · ${money(leftToPay(b), me.currency)} due`, () => api.updateBooking(b.id, before)); });
-    s.el.querySelectorAll("[data-pm]").forEach((x) => x.onclick = async () => {
-      const m = x.dataset.pm, before = snapshot(b);
-      const patch = m === "later" ? { status: "completed" } : { ...(complete ? { status: "completed" } : {}), paid: true, pay_method: m };
-      try { await api.updateBooking(b.id, patch); } catch (e) { return toast(errMsg(e)); }
-      s.close(); await draw();
-      undoToast(m === "later" ? `Done · ${money(leftToPay(b), me.currency)} still due` : `${payLabel(m)[2]} ${money(leftToPay(b), me.currency)} ✓`, () => api.updateBooking(b.id, before));
-    });
+      ${complete ? `<button class="btn block ghost" id="tplater">Not paid yet — remind me later</button>` : ""}`;
+      s.el.querySelectorAll("[data-m]").forEach((x) => x.onclick = () => { keep(); lines[+x.dataset.li].method = x.dataset.m; paint(); });
+      s.el.querySelectorAll("[data-la]").forEach((x) => x.oninput = () => { lines[+x.dataset.la].amount = x.value; const left2 = Math.round((due - sum()) * 100) / 100, g = s.el.querySelector("#tpgo");
+        g.textContent = `Record ${money(sum(), me.currency)}`; g.disabled = sum() <= 0 || left2 < -0.004; const lt = s.el.querySelector(".tp-left"); lt.className = "tp-left " + (left2 > 0.004 ? "open" : left2 < -0.004 ? "over" : "ok");
+        lt.textContent = left2 > 0.004 ? `${money(left2, me.currency)} still open` : left2 < -0.004 ? `${money(-left2, me.currency)} more than due` : "✓ Fully covered"; });
+      s.el.querySelectorAll("[data-lx]").forEach((x) => x.onclick = () => { keep(); lines.splice(+x.dataset.lx, 1); paint(); });
+      const sp = s.el.querySelector("#tpsplit"); if (sp) sp.onclick = () => { keep(); let rest = Math.round((due - sum()) * 100) / 100;
+        if (rest <= 0.004) { const l0 = lines[lines.length - 1]; rest = Math.round(Number(l0.amount) / 2 * 100) / 100; l0.amount = Math.round((Number(l0.amount) - rest) * 100) / 100; } // fully covered: split the last line in two
+        lines.push({ method: methods.find((k) => !lines.some((l) => l.method === k)) || methods[1], amount: rest, ref: "" }); paint(); };
+      s.el.querySelector("#tpgo").onclick = async (e) => { keep(); e.currentTarget.disabled = true;
+        try { const made = await api.addPayments(b.id, lines.map((l) => ({ method: l.method, amount: Number(l.amount), ref: l.ref.trim() || null })));
+          if (complete) await api.updateBooking(b.id, { status: "completed" });
+          s.close(); await draw(); const ids = (made || []).map((r) => r.id);
+          undoToast(`${lines.filter((l) => Number(l.amount) > 0).map((l) => `${PAY_METHODS[l.method][1]} ${money(l.amount, me.currency)}`).join(" + ")} ✓`, async () => { await api.removePayments(ids); if (complete) await api.updateBooking(b.id, { status: b.status }); });
+        } catch (err) { e.currentTarget.disabled = false; toast(errMsg(err)); } };
+      const rc = s.el.querySelector("#rcpt"); if (rc) rc.addEventListener("click", async () => { const before = snapshot(b);
+        try { await api.updateBooking(b.id, { status: "completed" }); } catch (e) { return toast(errMsg(e)); }
+        setTimeout(s.close, 300); await draw(); undoToast(`Receipt sent · ${money(leftToPay(b), me.currency)} due`, () => api.updateBooking(b.id, before)); });
+      const lt = s.el.querySelector("#tplater"); if (lt) lt.onclick = async () => { const before = snapshot(b);
+        try { await api.updateBooking(b.id, { status: "completed" }); } catch (e) { return toast(errMsg(e)); }
+        s.close(); await draw(); undoToast(`Done · ${money(leftToPay(b), me.currency)} still due`, () => api.updateBooking(b.id, before)); };
+    };
+    const keep = () => { s.el.querySelectorAll("[data-la]").forEach((x) => { lines[+x.dataset.la].amount = x.value; }); s.el.querySelectorAll("[data-lr]").forEach((x) => { lines[+x.dataset.lr].ref = x.value; }); };
+    paint();
+  }
+  // The invoice for a booking: issue once (numbers never repeat), then share; corrections by credit note.
+  async function invoiceSheet(b) {
+    const list = await api.invoicesFor(b.id).catch(() => []), main = list.find((x) => x.kind !== "credit_note");
+    const s = sheet("");
+    const paint = () => { s.el.querySelector(".stack").innerHTML = main ? `<h3>🧾 ${esc(main.number)}</h3>
+        <p class="small muted">Issued ${esc(fmtDate(main.issued_at, tz, { day: "numeric", month: "short", year: "numeric" }))} · ${money(main.total, me.currency)}. Invoices are never edited — corrections go on a credit note.</p>
+        <a class="btn block" href="${esc(invoiceUrl(main.token))}" target="_blank" rel="noopener">Open invoice</a>
+        ${digits(b.client_phone).length >= 8 ? `<a class="btn block wa" target="_blank" rel="noopener" href="${waLink(b.client_phone, `Hi ${firstName(b.client_name)}, here's your invoice ${main.number} from ${me.display_name}: ${invoiceUrl(main.token)}`)}">Send on WhatsApp</a>` : ""}
+        ${list.filter((x) => x.credit_of).map((x) => `<a class="team-row" href="${esc(invoiceUrl(x.token))}" target="_blank" rel="noopener"><i class="sdot any" style="background:var(--rose)">↩</i><div class="grow"><b>${esc(x.number)}</b><small>Credit note · ${money(x.total, me.currency)}</small></div></a>`).join("")}
+        ${myRole() !== "staff" ? `<details class="tiny"><summary class="link small">Issue a credit note (refund or correction)</summary><div class="stack" style="margin-top:8px">
+          <label class="f"><span>Amount (${esc(me.currency)})</span><input class="input" id="cna" type="number" min="1" step="0.01" inputmode="decimal"></label>
+          <label class="f"><span>Reason</span><input class="input" id="cnr" maxlength="200" placeholder="e.g. Refund for cancelled session"></label>
+          <button class="btn block ghost" id="cngo">Issue credit note</button></div></details>` : ""}`
+      : `<h3>🧾 Invoice for ${esc(firstName(b.client_name))}</h3>
+        <p class="small muted">${esc(me.tax_id ? `A ${String(me.country || "").toUpperCase() === "IN" ? "GST" : (me.tax_name || "VAT")} invoice with your tax number, in your country's format.` : "A receipt (add your tax number in Setup to issue tax invoices).")} It gets the next number in your series and can't be edited afterwards.</p>
+        <details><summary class="link small">Business customer? Add their details</summary><div class="stack" style="margin-top:8px">
+          <label class="f"><span>Company name</span><input class="input" id="byn" maxlength="120" value="${esc(b.client_name)}"></label>
+          <label class="f"><span>${String(me.country || "").toUpperCase() === "IN" ? "Their GSTIN" : "Their TRN / VAT number"}</span><input class="input" id="byt" maxlength="40"></label>
+          <label class="f"><span>Address</span><input class="input" id="bya" maxlength="200"></label></div></details>
+        <button class="btn block amber" id="ivgo">Issue invoice</button>`;
+      const go = s.el.querySelector("#ivgo"); if (go) go.onclick = async () => { go.disabled = true;
+        try { const buyer = { name: (s.el.querySelector("#byn") || {}).value || "", tax_id: ((s.el.querySelector("#byt") || {}).value || "").trim() || null, address: ((s.el.querySelector("#bya") || {}).value || "").trim() || null };
+          await api.issueInvoice(b.id, buyer); s.close(); invoiceSheet(b); } catch (e) { go.disabled = false; toast(errMsg(e)); } };
+      const cn = s.el.querySelector("#cngo"); if (cn) cn.onclick = async () => { const a = Number(s.el.querySelector("#cna").value);
+        try { const r = await api.creditNote(main.id, a, s.el.querySelector("#cnr").value.trim()); s.close(); toast(`Credit note ${r.number} issued`); invoiceSheet(b); } catch (e) { toast(/amount_invalid/.test(String(e && e.message)) ? "More than what's left on this invoice." : errMsg(e)); } };
+    };
+    paint();
   }
   async function completeFlow(b) {
     if (!b.paid && leftToPay(b) && !b.pass_id) return payHow(b, true);
@@ -1595,34 +1656,83 @@ async function renderDashboard(me) {
   }
 
   // Cash-up: what came in today, how, and who still owes.
-  async function cashUp() {
+  // Money in: what came in today by method, what customers say they paid (to check), matching with the bank statement, and closing the day.
+  async function cashUp(tab = "today") {
     const [from, to] = dayBoundsUtc(st.day, tz), isToday = st.day === todayIn(tz);
-    const list = (await api.bookings(from, to)).filter((b) => !b.is_block && !["cancelled", "held"].includes(b.status));
-    const paid = list.filter((b) => (b.paid && Number(b.amount)) || Number(b.prepaid)), credits = list.filter((b) => b.pass_id && b.status !== "no_show");
-    const owing = list.filter((b) => !b.paid && leftToPay(b) && b.status !== "no_show" && +new Date(b.starts_at) <= Date.now() + 3600000);
-    const by = {}, add = (k, v) => { if (v > 0) by[k] = (by[k] || 0) + v; };
-    paid.forEach((b) => { const pre = Number(b.prepaid) || 0; add("deposit", pre); if (b.paid) add(b.pay_method || "other", Number(b.amount) - pre); });
-    const kept = list.filter((b) => b.status === "no_show" && Number(b.prepaid)).reduce((a, b) => a + Number(b.prepaid), 0);
-    const total = Object.values(by).reduce((a, v) => a + v, 0), due = owing.reduce((a, b) => a + leftToPay(b), 0);
-    const later = list.filter((b) => !b.paid && leftToPay(b) && b.status === "confirmed" && +new Date(b.starts_at) > Date.now() + 3600000).reduce((a, b) => a + leftToPay(b), 0);
     const day = isToday ? "today" : fmtDate(from, tz, { weekday: "long", day: "numeric", month: "short" });
-    const summary = `Slot cash-up · ${day}\nIn: ${money(total, me.currency)}${Object.entries(by).map(([k, v]) => `\n· ${payLabel(k)[2]}: ${money(v, me.currency)}`).join("")}${credits.length ? `\n· Package credits used: ${credits.length}` : ""}${due ? `\nStill due: ${money(due, me.currency)} (${owing.map((b) => firstName(b.client_name)).join(", ")})` : ""}`;
-    const s = sheet(`<h3>Cash-up · ${esc(day)}</h3>
-      <div class="cashtotal"><span class="small">Collected</span><b>${money(total, me.currency)}</b>${later ? `<span class="tiny">+ ${money(later, me.currency)} booked for later today</span>` : ""}</div>
-      <div class="cashrows">${PAY.concat([["deposit", "🔒", "Paid in advance (online)"], ["other", "✓", "Paid (no method)"]]).filter(([k]) => by[k]).map(([k, i, l]) => `<div class="row between"><span>${i} ${esc(l)}</span><b>${money(by[k], me.currency)}</b></div>`).join("") || `<p class="small muted">Nothing collected yet.</p>`}
-        ${credits.length ? `<div class="row between"><span>🎟 Package credits</span><b>${credits.length} used</b></div>` : ""}
-        ${kept ? `<div class="row between"><span>🛡 Deposits kept (no-shows)</span><b>${money(kept, me.currency)}</b></div>` : ""}</div>
-      ${owing.length ? `<h3 style="margin-top:4px">Still to collect · ${money(due, me.currency)}</h3>
-        ${owing.map((b) => `<div class="owe"><div class="row between"><span><b>${esc(b.client_name)}</b><span class="tiny faint"> · ${esc(fmtTime(b.starts_at, tz))}</span></span><b>${money(leftToPay(b), me.currency)}</b></div>
-          <div class="paygrid sm">${PAY.slice(0, 3).map(([k, i, l]) => `<button class="payb" data-id="${b.id}" data-pm="${k}"><i>${i}</i>${esc(l)}</button>`).join("")}
-          ${digits(b.client_phone).length >= 8 ? `<a class="payb" target="_blank" rel="noopener" href="${waLink(b.client_phone, `Hi ${firstName(b.client_name)}, thank you for today! A gentle note that ${money(leftToPay(b), me.currency)} is still open.${me.payment_link ? ` You can pay here: ${me.payment_link}` : ""} 🙏`)}"><i>💬</i>Ask</a>` : ""}</div></div>`).join("")}` : `<p class="small" style="color:var(--emerald)">✓ Nobody owes you anything${isToday ? " so far today" : ""}.</p>`}
-      ${me.whatsapp ? `<a class="btn block ghost" target="_blank" rel="noopener" href="${waLink(me.whatsapp, summary)}">Send this summary to my WhatsApp</a>` : `<button class="btn block ghost" id="cpsum">Copy summary</button>`}`);
-    s.el.querySelectorAll("button.payb[data-id]").forEach((x) => x.onclick = async () => {
-      const b = owing.find((o) => o.id === x.dataset.id), before = snapshot(b);
-      try { await api.updateBooking(b.id, { paid: true, pay_method: x.dataset.pm }); } catch (e) { return toast(errMsg(e)); }
-      s.close(); await draw(); cashUp(); undoToast(`${payLabel(x.dataset.pm)[2]} ${money(leftToPay(b), me.currency)} from ${firstName(b.client_name)} ✓`, () => api.updateBooking(b.id, before));
-    });
-    const cp = s.el.querySelector("#cpsum"); if (cp) cp.onclick = () => copy(summary, "Summary copied");
+    const [list, rows] = await Promise.all([api.bookings(from, to), api.paymentsRange(from, to).catch(() => [])]);
+    const live = list.filter((b) => !b.is_block && !["cancelled", "held"].includes(b.status));
+    const inDay = (r) => { const t0 = new Date(r.verified_at && r.status === "verified" && new Date(r.received_at) < from ? r.verified_at : r.received_at); return t0 >= from && t0 < to; };
+    const got = rows.filter((r) => counted(r) && inDay(r)), pending = rows.filter((r) => r.status === "pending");
+    const by = {}; got.forEach((r) => { (by[r.method] = by[r.method] || { n: 0, v: 0 }).n++; by[r.method].v += Number(r.amount); });
+    const total = got.reduce((a, r) => a + Number(r.amount), 0), cashExp = (by.cash || { v: 0 }).v;
+    const owing = live.filter((b) => !b.paid && leftToPay(b) && b.status !== "no_show" && +new Date(b.starts_at) <= Date.now() + 3600000);
+    const due = owing.reduce((a, b) => a + leftToPay(b), 0), credits = live.filter((b) => b.pass_id && b.status !== "no_show").length;
+    const kept = live.filter((b) => b.status === "no_show" && Number(b.prepaid)).reduce((a, b) => a + Number(b.prepaid), 0);
+    const who = (r) => (r.bookings && r.bookings.client_name) || "Client";
+    const summary = (counted0) => `Slot · money in · ${day}\nIn: ${money(total, me.currency)}${Object.entries(by).map(([k, v]) => `\n· ${PAY_METHODS[k][1]}: ${money(v.v, me.currency)} (${v.n})`).join("")}${credits ? `\n· Package credits used: ${credits}` : ""}${kept ? `\n· Deposits kept (no-shows): ${money(kept, me.currency)}` : ""}${due ? `\nStill to collect: ${money(due, me.currency)}` : ""}${pending.length ? `\nTo check: ${pending.length} (${money(pending.reduce((a, r) => a + Number(r.amount), 0), me.currency)})` : ""}${counted0 != null ? `\nCash counted: ${money(counted0, me.currency)} · expected ${money(cashExp, me.currency)} · ${counted0 - cashExp === 0 ? "balanced ✓" : (counted0 > cashExp ? "over " : "short ") + money(Math.abs(counted0 - cashExp), me.currency)}` : ""}`;
+    const s = sheet("");
+    const paint = () => {
+      const body = {
+        today: `<div class="cashtotal"><span class="small">In ${esc(day)}</span><b>${money(total, me.currency)}</b>${due ? `<span class="tiny">+ ${money(due, me.currency)} still to collect</span>` : ""}</div>
+          <div class="cashrows">${Object.entries(by).sort((a, z) => z[1].v - a[1].v).map(([k, v]) => `<div class="row between"><span>${PAY_METHODS[k][0]} ${esc(PAY_METHODS[k][1])} <span class="faint tiny">· ${v.n}</span></span><b>${money(v.v, me.currency)}</b></div>`).join("") || `<p class="small muted">Nothing recorded yet.</p>`}
+            ${credits ? `<div class="row between"><span>🎟 Package credits</span><b>${credits} used</b></div>` : ""}
+            ${kept ? `<div class="row between"><span>🛡 Deposits kept (no-shows)</span><b>${money(kept, me.currency)}</b></div>` : ""}</div>
+          ${got.length ? `<div class="mi-list">${got.sort((a, z) => z.received_at.localeCompare(a.received_at)).map((r) => `<div class="mi-row"><span class="mi-ic">${PAY_METHODS[r.method][0]}</span><span class="grow"><b>${esc(who(r))}</b><small>${esc(fmtTime(r.received_at, tz))} · ${esc(PAY_METHODS[r.method][1])}${r.ref ? " · " + esc(r.ref) : ""}${r.status === "verified" ? " · ✓ bank" : ""}</small></span><b>${money(r.amount, me.currency)}</b></div>`).join("")}</div>` : ""}
+          ${owing.length ? `<h3 style="margin-top:4px">Still to collect · ${money(due, me.currency)}</h3>
+            ${owing.map((b) => `<div class="owe"><div class="row between"><span><b>${esc(b.client_name)}</b><span class="tiny faint"> · ${esc(fmtTime(b.starts_at, tz))}</span></span><b>${money(leftToPay(b), me.currency)}</b></div>
+              <div class="paygrid sm">${PAY.slice(0, 3).map(([k, i, l]) => `<button class="payb" data-id="${b.id}" data-pm="${k}"><i>${i}</i>${esc(l)}</button>`).join("")}<button class="payb" data-split="${b.id}"><i>➗</i>Split</button></div></div>`).join("")}` : ""}`,
+        check: pending.length ? `<p class="small muted">Customers say they paid these. Check your bank or UPI app, then confirm — only confirmed money counts.</p>
+          ${pending.map((r) => `<div class="owe"><div class="row between"><span><b>${esc(who(r))}</b><span class="tiny faint"> · ${esc(fmtDate(r.received_at, tz, { day: "numeric", month: "short" }))}</span></span><b>${money(r.amount, me.currency)}</b></div>
+            <div class="tiny faint">${PAY_METHODS[r.method][0]} ${esc(PAY_METHODS[r.method][1])}${r.ref ? ` · “${esc(r.ref)}”` : ""}</div>
+            <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm amber" data-ok="${r.id}">✓ Received</button><button class="btn sm ghost" data-no="${r.id}">Not received</button></div></div>`).join("")}`
+          : `<div class="empty">Nothing to check. 🎉</div>`,
+        bank: `<p class="small muted">Download your bank statement as a CSV file (every bank app can), then pick it here. Slot matches incoming money to transfers, UPI and card payouts by amount and date — you confirm.</p>
+          <label class="btn block ghost" style="text-align:center">📄 Choose bank statement (CSV)<input type="file" id="csv" accept=".csv,text/csv" hidden></label>
+          <div id="bankres"></div>`,
+        close: `<p class="small muted">Count the cash in the drawer. Slot compares it with the cash recorded ${esc(day)}.</p>
+          <div class="cashrows"><div class="row between"><span>💵 Expected cash</span><b>${money(cashExp, me.currency)}</b></div></div>
+          <label class="f"><span>Cash counted (${esc(me.currency)})</span><input class="input" id="cc" type="number" min="0" step="0.01" inputmode="decimal"></label>
+          <div id="ccd"></div>
+          <a class="btn block wa" id="ccsend" target="_blank" rel="noopener" href="${me.whatsapp ? waLink(me.whatsapp, summary(null)) : waShare(summary(null))}">Close the day & send me the summary</a>`,
+      }[tab];
+      s.el.querySelector(".stack").innerHTML = `<h3>Money in · ${esc(day)}</h3>
+        <div class="seg mi-tabs">${[["today", "Today"], ["check", `To check${pending.length ? ` · ${pending.length}` : ""}`], ["bank", "Bank"], ["close", "Close"]].map(([k, l]) => `<button data-mt="${k}" class="${tab === k ? "on" : ""}">${l}</button>`).join("")}</div>${body}`;
+      s.el.querySelectorAll("[data-mt]").forEach((b) => b.onclick = () => { tab = b.dataset.mt; paint(); });
+      s.el.querySelectorAll("button.payb[data-id]").forEach((x) => x.onclick = async () => {
+        const b = owing.find((o) => o.id === x.dataset.id);
+        let made; try { made = await api.addPayments(b.id, [{ method: x.dataset.pm, amount: leftToPay(b) }]); } catch (e) { return toast(errMsg(e)); }
+        s.close(); await draw(); cashUp(); undoToast(`${payLabel(x.dataset.pm)[2]} ${money(leftToPay(b), me.currency)} from ${firstName(b.client_name)} ✓`, () => api.removePayments((made || []).map((r) => r.id)));
+      });
+      s.el.querySelectorAll("[data-split]").forEach((x) => x.onclick = () => { s.close(); payHow(owing.find((o) => o.id === x.dataset.split), false); });
+      s.el.querySelectorAll("[data-ok]").forEach((x) => x.onclick = async () => { await api.setPayment(x.dataset.ok, { status: "verified", verified_at: new Date().toISOString() }); s.close(); await draw(); cashUp("check"); toast("Confirmed ✓"); });
+      s.el.querySelectorAll("[data-no]").forEach((x) => x.onclick = async () => { await api.setPayment(x.dataset.no, { status: "rejected" }); s.close(); await draw(); cashUp("check"); toast("Marked not received"); });
+      const cc = s.el.querySelector("#cc"); if (cc) cc.oninput = () => { const v = Number(cc.value), d = Math.round((v - cashExp) * 100) / 100;
+        s.el.querySelector("#ccd").innerHTML = cc.value === "" ? "" : `<div class="tp-left ${d === 0 ? "ok" : "over"}">${d === 0 ? "✓ Balanced" : `${d > 0 ? "Over" : "Short"} by ${money(Math.abs(d), me.currency)}`}</div>`;
+        s.el.querySelector("#ccsend").href = me.whatsapp ? waLink(me.whatsapp, summary(v)) : waShare(summary(v)); };
+      const csv = s.el.querySelector("#csv"); if (csv) csv.onchange = async () => { const f = csv.files[0]; if (!f) return; bankMatch(await f.text(), s.el.querySelector("#bankres")); };
+    };
+    paint();
+  }
+  // Statement CSV → incoming credits → matched to unconfirmed transfers / UPI / card / online lines by amount (±0.01) and date (±7 days).
+  async function bankMatch(text, out) {
+    const rowsCsv = parseCsv(text); if (rowsCsv.length < 2) { out.innerHTML = `<p class="small rose-t">That file has no rows.</p>`; return; }
+    const head = rowsCsv[0].map((h) => h.toLowerCase().trim()), col = (re) => head.findIndex((h) => re.test(h));
+    const ci = { date: col(/date|posted|value/), desc: col(/desc|narr|detail|particular|memo|reference|remark/), credit: col(/^cr$|credit|deposit|money in|paid in/), amount: col(/^amount|amt/) };
+    const num = (v) => { const x = String(v || "").replace(/[^\d.,-]/g, ""); const n = Number(x.includes(",") && !x.includes(".") ? x.replace(",", ".") : x.replace(/,/g, "")); return isFinite(n) ? n : 0; };
+    const credits = rowsCsv.slice(1).map((r) => ({ date: new Date(r[ci.date] || ""), desc: (r[ci.desc] || r.join(" ")).slice(0, 180), amt: ci.credit >= 0 ? num(r[ci.credit]) : num(r[ci.amount]) })).filter((c) => c.amt > 0);
+    const open = await api.unmatched().catch(() => []), used = new Set();
+    const pairs = credits.map((c) => { const m = open.filter((r) => !used.has(r.id) && Math.abs(Number(r.amount) - c.amt) < 0.011 && (isNaN(c.date) || Math.abs(c.date - new Date(r.received_at)) < 7 * 864e5))
+      .sort((a, z) => (z.bookings && c.desc.toLowerCase().includes(firstName(z.bookings.client_name).toLowerCase()) ? 1 : 0) - (a.bookings && c.desc.toLowerCase().includes(firstName(a.bookings.client_name).toLowerCase()) ? 1 : 0))[0];
+      if (m) used.add(m.id); return { c, m }; });
+    const hits = pairs.filter((p) => p.m), misses = pairs.filter((p) => !p.m);
+    out.innerHTML = `<div class="cashrows"><div class="row between"><span>Credits in file</span><b>${credits.length}</b></div><div class="row between"><span>Matched</span><b>${hits.length}</b></div></div>
+      ${hits.map((p, i) => `<label class="mi-row"><input type="checkbox" data-hit="${i}" checked><span class="grow"><b>${esc((p.m.bookings && p.m.bookings.client_name) || "Client")} · ${money(p.m.amount, me.currency)}</b><small>${esc(PAY_METHODS[p.m.method][1])} · ${esc(p.c.desc)}</small></span></label>`).join("")}
+      ${hits.length ? `<button class="btn block amber" id="bkgo">Confirm ${hits.length} match${hits.length > 1 ? "es" : ""}</button>` : `<p class="small muted">No matches — nothing open has the same amount within a week.</p>`}
+      ${misses.length ? `<details><summary class="tiny faint">${misses.length} credit${misses.length > 1 ? "s" : ""} not linked to a booking</summary>${misses.slice(0, 30).map((p) => `<div class="tiny faint">${money(p.c.amt, me.currency)} · ${esc(p.c.desc)}</div>`).join("")}</details>` : ""}`;
+    const go = out.querySelector("#bkgo"); if (go) go.onclick = async () => { go.disabled = true; let n = 0;
+      for (const [i, p] of hits.entries()) { if (!out.querySelector(`[data-hit="${i}"]`).checked) continue; await api.setPayment(p.m.id, { status: "verified", verified_at: new Date().toISOString(), bank_ref: p.c.desc.slice(0, 200) }); n++; }
+      toast(`${n} payment${n === 1 ? "" : "s"} matched to your bank ✓`); await draw(); };
   }
 
   // WhatsApp test chat: the customer's view of the business's WhatsApp — buttons, lists and the booking form,

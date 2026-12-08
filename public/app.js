@@ -577,10 +577,60 @@ function initDemoClub(s) {
 }
 
 // ================= data layer =================
+// ---------- money: payment lines, invoices ----------
+// A small CSV reader for bank statements (quotes, commas or semicolons).
+function parseCsv(text) { const sep = (text.split("\n")[0].match(/;/g) || []).length > (text.split("\n")[0].match(/,/g) || []).length ? ";" : ",", rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) { const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true; else if (c === sep) { row.push(cell); cell = ""; } else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); if (row.some((x) => x.trim())) rows.push(row); row = []; cell = ""; } else cell += c; }
+  row.push(cell); if (row.some((x) => x.trim())) rows.push(row); return rows; }
+const PAY_METHODS = { cash: ["💵", "Cash"], card: ["💳", "Card"], upi: ["📲", "UPI"], transfer: ["🏦", "Bank transfer"], online: ["🌐", "Online"], wallet: ["👛", "Wallet"], gift: ["🎁", "Gift card"], pass: ["🎟", "Package"], other: ["✓", "Other"] };
+const deskMethods = (cur) => cur === "INR" ? ["cash", "upi", "card", "transfer"] : ["cash", "card", "transfer", "wallet"];
+const counted = (r) => r.status === "received" || r.status === "verified";
+const legacyMethod = (m) => ({ cash: "cash", card: "card", transfer: "transfer", online: "online" }[m] || "other");
+// Demo mirror of the database's payment_line_sync: a booking's paid amount is the sum of its lines.
+function demoSyncPaid(s, bid) {
+  const b = s.bookings.find((x) => x.id === bid); if (!b) return;
+  const rows = (s.payments || []).filter((r) => r.booking_id === bid), sum = Math.round(rows.filter(counted).reduce((a, r) => a + Number(r.amount), 0) * 100) / 100;
+  const pend = rows.some((r) => r.status === "pending"), ms = [...new Set(rows.filter(counted).map((r) => r.method))];
+  b.prepaid = sum; b.paid = Number(b.amount) > 0 ? sum >= Number(b.amount) - 0.005 : true;
+  b.payment_status = b.paid && Number(b.amount) > 0 ? "paid" : pend ? "verify" : ["verify", "paid"].includes(b.payment_status) ? (sum > 0 ? "pending" : "none") : b.payment_status;
+  if (ms.length) b.pay_method = ms.length > 1 ? "other" : legacyMethod(ms[0] === "upi" ? "transfer" : ms[0]);
+}
+// Demo mirror of payment_mirror: older "paid" writes become a line.
+function demoMirrorPaid(s, b) {
+  if (!b || b.is_block) return; s.payments = s.payments || [];
+  const have = s.payments.filter((r) => r.booking_id === b.id && counted(r)).reduce((a, r) => a + Number(r.amount), 0);
+  const target = b.paid ? Math.max(Number(b.prepaid) || 0, Number(b.amount) || 0) : Number(b.prepaid) || 0;
+  if (target > have + 0.005) s.payments.push({ id: "py" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), provider_id: b.provider_id, booking_id: b.id, amount: Math.round((target - have) * 100) / 100,
+    method: b.pay_method && b.pay_method !== "other" ? b.pay_method : (Number(b.prepaid) > 0 && !b.paid ? "online" : "other"), status: "received", source: "desk", received_at: new Date().toISOString() });
+}
+// Invoice numbers: gapless per business, series and year.
+function demoNextNo(s, series) { s.counters = s.counters || {}; s.counters[series] = (s.counters[series] || 0) + 1; return s.counters[series]; }
+// The document each country expects (mirrors issue_invoice in the database).
+function invoiceKind(p, buyerTax) {
+  const cc = String(p.country || "").toUpperCase(), reg = !!String(p.tax_id || "").trim() && Number(p.tax_rate) > 0;
+  if (cc === "IN") return reg ? ["tax_invoice", "Tax Invoice", true] : ["bill_of_supply", "Bill of Supply", false];
+  if (cc === "SA") return reg && buyerTax ? ["tax_invoice", "Tax Invoice · فاتورة ضريبية", false] : reg ? ["simplified", "Simplified Tax Invoice · فاتورة ضريبية مبسطة", false] : ["receipt", "Receipt · إيصال", false];
+  if (["AE", "QA", "KW", "OM", "BH"].includes(cc)) return reg ? [buyerTax ? "tax_invoice" : "simplified", "Tax Invoice", false] : ["receipt", "Receipt", false];
+  if (cc === "GB") return reg ? ["tax_invoice", "VAT Invoice", false] : ["receipt", "Receipt", false];
+  return reg ? ["tax_invoice", "Tax Invoice", false] : ["receipt", "Receipt", false];
+}
+// Saudi simplified tax invoice QR (ZATCA phase 1): TLV — seller, VAT no., time, total, VAT — base64.
+function zatcaQr(seller, vat, at, total, tax) {
+  const enc = new TextEncoder(), out = [];
+  [seller, vat || "", new Date(at).toISOString().replace(/\.\d{3}Z$/, "Z"), Number(total).toFixed(2), Number(tax).toFixed(2)].forEach((v, i) => { const b = enc.encode(v).slice(0, 255); out.push(i + 1, b.length, ...b); });
+  let bin = ""; out.forEach((c) => { bin += String.fromCharCode(c); }); return btoa(bin);
+}
+const invoiceUrl = (token) => HASH ? `${base()}#i-${token}` : `${origin}/i/${token}`;
 const DemoStore = {
   key: "slot_demo_v7",
   load() { let s = null; try { s = JSON.parse(localStorage.getItem(this.key)); } catch {} if (!s) s = this.seed(); if (!s.club_ledger) { initDemoClub(s); this.save(s); }
-    if (s.provider.tax_rate == null) { Object.assign(s.provider, { country: "AE", tax_name: "VAT", tax_rate: 5, tax_id: "100234567800003", prices_include_tax: true }); this.save(s); } return s; },
+    if (s.provider.tax_rate == null) { Object.assign(s.provider, { country: "AE", tax_name: "VAT", tax_rate: 5, tax_id: "100234567800003", prices_include_tax: true }); this.save(s); }
+    if (!s.payments) { s.payments = []; s.bookings.forEach((b) => { demoMirrorPaid(s, b); const last = s.payments[s.payments.length - 1]; if (last && last.booking_id === b.id) { last.source = "legacy"; last.received_at = b.starts_at; }
+      if (b.payment_status === "verify" && Number(b.deposit) > Number(b.prepaid || 0)) s.payments.push({ id: "pv" + b.id, provider_id: b.provider_id, booking_id: b.id, amount: Number(b.deposit) - Number(b.prepaid || 0), method: "transfer", status: "pending", source: "customer", ref: "Sent from my bank app", received_at: b.created_at || new Date().toISOString() }); });
+      this.save(s); }
+    return s; },
   save(s) { try { localStorage.setItem(this.key, JSON.stringify(s)); } catch {} },
   seed() {
     const tz = "Asia/Dubai", pid = "demo-provider", today = todayIn(tz);
@@ -681,6 +731,48 @@ const api = DEMO ? {
     return s.bookings.filter((b) => ACTIVE(b) && new Date(b.starts_at) < to && new Date(b.ends_at) > from)
       .map((b) => ({ starts_at:b.starts_at, ends_at:b.ends_at, service_id:b.service_id, seats:b.seats || 1, staff_id:b.staff_id || null, exclusive: !!b.is_block || occOf(s, b.service_id).capacity === 1 })); },
   async teamClaim() { return []; },
+  async payments(bid) { return (DemoStore.load().payments || []).filter((r) => r.booking_id === bid).sort((a, z) => a.received_at.localeCompare(z.received_at)); },
+  async paymentsRange(from, to) { const s = DemoStore.load(), bk = Object.fromEntries(s.bookings.map((b) => [b.id, b]));
+    return (s.payments || []).filter((r) => r.status === "pending" || (new Date(r.received_at) >= from && new Date(r.received_at) < to) || (r.verified_at && new Date(r.verified_at) >= from && new Date(r.verified_at) < to))
+      .map((r) => ({ ...r, bookings: bk[r.booking_id] ? { client_name: bk[r.booking_id].client_name, starts_at: bk[r.booking_id].starts_at, amount: bk[r.booking_id].amount, client_phone: bk[r.booking_id].client_phone } : null })); },
+  async unmatched() { const s = DemoStore.load(), bk = Object.fromEntries(s.bookings.map((b) => [b.id, b]));
+    return (s.payments || []).filter((r) => (r.status === "pending" || (r.status === "received" && ["transfer", "upi", "card", "online"].includes(r.method))) && !r.bank_ref)
+      .map((r) => ({ ...r, bookings: bk[r.booking_id] ? { client_name: bk[r.booking_id].client_name, starts_at: bk[r.booking_id].starts_at } : null })); },
+  async addPayments(bid, lines) { const s = DemoStore.load(), b = s.bookings.find((x) => x.id === bid); s.payments = s.payments || [];
+    const made = lines.filter((l) => Number(l.amount) > 0).map((l, i) => ({ id: "py" + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 5), provider_id: b.provider_id, booking_id: bid, amount: Math.round(Number(l.amount) * 100) / 100, method: l.method, status: l.status || "received", source: "desk", ref: l.ref || null, received_at: new Date().toISOString() }));
+    s.payments.push(...made); demoSyncPaid(s, bid); DemoStore.save(s); return made; },
+  async setPayment(id, patch) { const s = DemoStore.load(), r = (s.payments || []).find((x) => x.id === id); if (!r) return; Object.assign(r, patch); demoSyncPaid(s, r.booking_id); DemoStore.save(s); },
+  async removePayments(ids) { const s = DemoStore.load(), set = new Set(ids), bids = new Set((s.payments || []).filter((r) => set.has(r.id)).map((r) => r.booking_id)); s.payments = (s.payments || []).filter((r) => !set.has(r.id)); bids.forEach((b) => demoSyncPaid(s, b)); DemoStore.save(s); },
+  async reportPayment(bid, amount, method, ref) { const s = DemoStore.load(), b = s.bookings.find((x) => x.id === bid); if (!b || !["confirmed", "completed"].includes(b.status)) throw new Error("booking_not_active");
+    const pend = (s.payments || []).filter((r) => r.booking_id === bid && r.status === "pending").reduce((a, r) => a + Number(r.amount), 0), open = Number(b.amount) - Number(b.prepaid || 0) - pend;
+    if (!(amount > 0) || amount > open + 0.005) throw new Error("amount_invalid");
+    s.payments.push({ id: "py" + Date.now().toString(36), provider_id: b.provider_id, booking_id: bid, amount: Math.round(amount * 100) / 100, method, status: "pending", source: "customer", ref: ref || null, received_at: new Date().toISOString() }); demoSyncPaid(s, bid); DemoStore.save(s); return { ok: true }; },
+  async issueInvoice(bid, buyer = {}) { const s = DemoStore.load(); s.invoices = s.invoices || [];
+    const ex = s.invoices.find((i) => i.booking_id === bid && i.kind !== "credit_note"); if (ex) return { ...ex, existing: true };
+    const b = s.bookings.find((x) => x.id === bid), p = s.provider, svc = s.services.find((x) => x.id === b.service_id) || { name: "Service" };
+    const [kind, title, split] = invoiceKind(p, buyer.tax_id), reg = !!String(p.tax_id || "").trim() && Number(p.tax_rate) > 0, rate = reg ? Number(p.tax_rate) : 0, incl = p.prices_include_tax !== false;
+    let total, net, tax; if (incl) { total = Number(b.amount); net = Math.round(total / (1 + rate / 100) * 100) / 100; tax = Math.round((total - net) * 100) / 100; } else { net = Number(b.amount); tax = Math.round(net * rate) / 100; total = net + tax; }
+    const year = todayIn(p.timezone).slice(0, 4), series = (kind === "receipt" ? "RCP" : kind === "bill_of_supply" ? "BOS" : "INV") + "-" + year, seq = demoNextNo(s, series), now = new Date().toISOString();
+    const inv = { id: "in" + Date.now().toString(36), token: Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, "0")).join(""), booking_id: bid, kind, title, series, seq, number: `${series}-${String(seq).padStart(5, "0")}`,
+      issued_at: now, currency: p.currency, subtotal: net, tax_total: tax, total, paid_total: Math.min(total, Number(b.prepaid) || 0), tax: { name: p.tax_name || "VAT", rate, inclusive: incl, split },
+      lines: [{ name: svc.name, qty: b.seats || 1, when: fmtDate(b.starts_at, p.timezone, { day: "numeric", month: "short", year: "numeric" }) + ", " + fmtTime(b.starts_at, p.timezone), net, tax, total, list: Number(b.list_price) > Number(b.amount) ? Number(b.list_price) : null }],
+      payments: (s.payments || []).filter((r) => r.booking_id === bid && counted(r)).map((r) => ({ method: r.method, amount: r.amount, at: r.received_at })),
+      seller: { name: p.display_name, address: p.location, tax_id: String(p.tax_id || "").trim() || null, tax_name: p.tax_name, phone: p.whatsapp, handle: p.handle, country: String(p.country || "").toUpperCase() },
+      buyer: { name: (buyer.name || "").trim() || b.client_name, phone: b.client_phone, tax_id: buyer.tax_id || null, address: buyer.address || null },
+      qr: String(p.country).toUpperCase() === "SA" && reg ? zatcaQr(p.display_name, p.tax_id, now, total, tax) : null, credit_of: null };
+    s.invoices.push(inv); DemoStore.save(s); return { id: inv.id, token: inv.token, number: inv.number, existing: false }; },
+  async creditNote(invId, amount, reason) { const s = DemoStore.load(), i = (s.invoices || []).find((x) => x.id === invId), used = s.invoices.filter((x) => x.credit_of === invId).reduce((a, x) => a + x.total, 0);
+    if (!i || !(amount > 0) || amount > i.total - used + 0.005) throw new Error("amount_invalid");
+    const rate = Number(i.tax.rate) || 0, net = Math.round(amount / (1 + rate / 100) * 100) / 100, tax = Math.round((amount - net) * 100) / 100, series = "CN-" + todayIn(s.provider.timezone).slice(0, 4), seq = demoNextNo(s, series);
+    const cn = { ...i, id: "cn" + Date.now().toString(36), token: Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, "0")).join(""), kind: "credit_note", title: String(s.provider.country).toUpperCase() === "SA" ? "Credit Note · إشعار دائن" : "Credit Note",
+      series, seq, number: `${series}-${String(seq).padStart(5, "0")}`, issued_at: new Date().toISOString(), subtotal: net, tax_total: tax, total: amount, paid_total: 0, payments: [], lines: [{ name: "Credit for " + i.number, qty: 1, net, tax, total: amount }], credit_of: invId, reason: reason || null,
+      qr: i.qr ? zatcaQr(i.seller.name, i.seller.tax_id, new Date(), amount, tax) : null };
+    s.invoices.push(cn); DemoStore.save(s); return { id: cn.id, token: cn.token, number: cn.number }; },
+  async getInvoice(token) { const s = DemoStore.load(), i = (s.invoices || []).find((x) => x.token === token); if (!i) return null;
+    return { ...i, timezone: s.provider.timezone, skin: s.provider.skin, credit_of: i.credit_of ? (s.invoices.find((x) => x.id === i.credit_of) || {}).number : null,
+      credits: s.invoices.filter((x) => x.credit_of === i.id).map((x) => ({ number: x.number, total: x.total, token: x.token })) }; },
+  async passInvoice(bid) { const i = (DemoStore.load().invoices || []).find((x) => x.booking_id === bid && x.kind !== "credit_note"); return i ? i.token : null; },
+  async invoicesFor(bid) { return (DemoStore.load().invoices || []).filter((x) => x.booking_id === bid); },
   async providerById() { return DemoStore.load().provider; },
   async team() { return (DemoStore.load().staff || []).filter((x) => x.active !== false && x.bookable !== false).sort((a, z) => (a.sort || 0) - (z.sort || 0)); },
   async staffAll() { return (DemoStore.load().staff || []).filter((x) => x.active !== false).sort((a, z) => (a.sort || 0) - (z.sort || 0)); },
@@ -845,7 +937,8 @@ const api = DEMO ? {
       const busy = s.bookings.filter((x) => x.id !== id && ACTIVE(x)).map((x) => ({ ...x, exclusive: (x.is_block || occOf(s, x.service_id).capacity === 1) }));
       if (seatsLeft(svc, st, en, busy, 0) < (b.seats || 1)) throw new Error("slot_taken"); }
     if (patch.status) demoCredit(s, b, patch.status);
-    const wasDone = b.status === "completed"; Object.assign(b, patch); if (patch.status === "completed" && !wasDone) demoClubEarn(s, b); DemoStore.save(s);
+    const wasDone = b.status === "completed"; Object.assign(b, patch); if (patch.status === "completed" && !wasDone) demoClubEarn(s, b);
+    if ("paid" in patch || "prepaid" in patch) demoMirrorPaid(s, b); DemoStore.save(s);
   },
   async addBooking(row) {
     const s = DemoStore.load(), svc = s.services.find((x) => x.id === row.service_id);
@@ -890,6 +983,24 @@ const api = DEMO ? {
     const { error } = id ? await sb.from("resources").update(row).eq("id", id) : await sb.from("resources").insert(row); if (error) throw error; },
   async removeRoom(id) { const { error } = await sb.from("resources").update({ active: false }).eq("id", id); if (error) throw error; },
   async teamClaim() { const { data, error } = await sb.rpc("team_claim"); if (error) throw error; return data || []; },
+  async payments(bid) { const { data, error } = await sb.from("booking_payments").select("*").eq("booking_id", bid).order("received_at"); if (error) throw error; return data || []; },
+  async paymentsRange(from, to) { const sel = "*, bookings(client_name,starts_at,amount,client_phone)";
+    const [a, b] = await Promise.all([sb.from("booking_payments").select(sel).gte("received_at", from.toISOString()).lt("received_at", to.toISOString()), sb.from("booking_payments").select(sel).eq("status", "pending")]);
+    if (a.error) throw a.error; const seen = new Set(); return [...(a.data || []), ...(b.data || [])].filter((r) => !seen.has(r.id) && seen.add(r.id)); },
+  async unmatched() { const sel = "*, bookings(client_name,starts_at)", since = new Date(Date.now() - 90 * 864e5).toISOString();
+    const { data, error } = await sb.from("booking_payments").select(sel).in("status", ["pending", "received"]).in("method", ["transfer", "upi", "card", "online"]).is("bank_ref", null).gte("received_at", since).order("received_at");
+    if (error) throw error; return data || []; },
+  async addPayments(bid, lines) { const s = await this.session(), pid = pidOf(s);
+    const rows = lines.filter((l) => Number(l.amount) > 0).map((l) => ({ provider_id: pid, booking_id: bid, amount: Math.round(Number(l.amount) * 100) / 100, method: l.method, status: l.status || "received", source: "desk", ref: l.ref || null }));
+    const { data, error } = await sb.from("booking_payments").insert(rows).select("*"); if (error) throw error; return data; },
+  async setPayment(id, patch) { const { error } = await sb.from("booking_payments").update(patch).eq("id", id); if (error) throw error; },
+  async removePayments(ids) { const { error } = await sb.from("booking_payments").delete().in("id", ids); if (error) throw error; },
+  async reportPayment(bid, amount, method, ref) { const { data, error } = await sb.rpc("report_payment", { p_id: bid, p_amount: amount, p_method: method, p_ref: ref || null }); if (error) throw error; return data; },
+  async issueInvoice(bid, buyer = {}) { const { data, error } = await sb.rpc("issue_invoice", { p_booking: bid, p_buyer: buyer }); if (error) throw error; return data; },
+  async creditNote(invId, amount, reason) { const { data, error } = await sb.rpc("issue_credit_note", { p_invoice: invId, p_amount: amount, p_reason: reason || null }); if (error) throw error; return data; },
+  async getInvoice(token) { if (!/^[0-9a-f]{24}$/.test(token)) return null; const { data, error } = await sb.rpc("get_invoice", { p_token: token }); if (error) throw error; return data; },
+  async passInvoice(bid) { const { data } = await sb.rpc("pass_invoice", { p_id: bid }); return data || null; },
+  async invoicesFor(bid) { const { data } = await sb.from("invoices").select("id,number,kind,total,token,credit_of,issued_at").eq("booking_id", bid).order("issued_at"); return data || []; },
   async providerById(id) { const { data, error } = await sb.from("providers").select("*").eq("id", id).maybeSingle(); if (error) throw error; return data; },
   async clients() { const { data } = await sb.from("clients").select("*"); return data || []; },
   async clubLedger() { const { data } = await sb.from("club_ledger").select("phone,delta,unit,kind,note,created_at").order("created_at", { ascending: false }).limit(20000); return data || []; },
@@ -995,6 +1106,7 @@ async function route() {
     if (path === "/developers") { await needOwner(); return renderDevelopers(); }
     const pm = path.match(/^\/p[-/]([\w-]+)$/); if (pm) return renderPass(pm[1]);
     const hm = path.match(HASH ? /^\/m-([\w-]{12,40})$/ : /^\/m\/([\w-]{12,40})$/); if (hm) return renderHome(hm[1]);
+    const im = path.match(HASH ? /^\/i-([0-9a-z]{16,40})$/ : /^\/i\/([0-9a-z]{16,40})$/); if (im) return renderInvoice(im[1]);
     const gm = path.match(HASH ? /^\/g-([A-Za-z0-9]{6,12})$/ : /^\/g\/([A-Za-z0-9]{6,12})$/); if (gm) return renderGift(gm[1].toUpperCase());
     const handle = path.slice(1).toLowerCase();
     if (/^[a-z0-9-]{3,30}$/.test(handle)) return renderStorefront(handle);
@@ -1366,6 +1478,47 @@ function giftSheet(handle, p, me) {
     } catch (e) { toast(errMsg(e)); b.disabled = false; } };
 }
 
+// ================= Invoice — a wallet-style card (the token in the link is the secret) =================
+async function renderInvoice(token) {
+  const inv = await api.getInvoice(token);
+  if (!inv) return renderNotFound();
+  const cur = inv.currency, tz = inv.timezone || "UTC", sk = SKINS[inv.skin] || SKINS.general, credit = inv.kind === "credit_note";
+  const due = credit ? 0 : Math.max(0, Number(inv.total) - Number(inv.paid_total) - (inv.credits || []).reduce((a, c) => a + Number(c.total), 0));
+  const t2 = inv.tax || {}, rate = Number(t2.rate) || 0, link = invoiceUrl(token);
+  document.title = `${inv.number} · ${inv.seller.name}`;
+  const taxRows = !rate ? "" : t2.split ? `<div class="iv-r"><span>CGST ${rate / 2}%</span><b>${money(Number(inv.tax_total) / 2, cur)}</b></div><div class="iv-r"><span>SGST ${rate / 2}%</span><b>${money(Number(inv.tax_total) / 2, cur)}</b></div>`
+    : `<div class="iv-r"><span>${esc(t2.name || "VAT")} ${rate}%</span><b>${money(inv.tax_total, cur)}</b></div>`;
+  $app.innerHTML = `<div class="wrap stack-lg inv-wrap">
+    ${demoBanner()}
+    <article class="inv-card ${credit ? "credit" : due ? "due" : "paid"}">
+      <div class="iv-top"><span class="iv-logo">${esc(initials(inv.seller.name))}</span><span class="iv-biz"><b>${esc(inv.seller.name)}</b>${inv.seller.address ? `<small>${esc(inv.seller.address)}</small>` : ""}</span><span class="iv-kind">${sk.icon || "🧾"}</span></div>
+      <div class="iv-title">${esc(inv.title)}</div>
+      <div class="iv-total"><small>${credit ? t("Credited") : t("Total")}</small><b>${money(inv.total, cur)}</b>
+        <span class="iv-state">${credit ? `↩ ${t("Credit for {n}", { n: esc(inv.credit_of || "") })}` : due ? `${t("Paid {x}", { x: money(inv.paid_total, cur) })} · <em>${t("{x} due", { x: money(due, cur) })}</em>` : `✓ ${t("Paid in full")}`}</span></div>
+      <div class="iv-meta"><div><small>${t("Number")}</small><b>${esc(inv.number)}</b></div><div><small>${t("Issued")}</small><b>${esc(fmtDate(inv.issued_at, tz, { day: "numeric", month: "short", year: "numeric" }))}</b></div></div>
+      <div class="pass-tear"></div>
+      <div class="iv-lines">${(inv.lines || []).map((l) => `<div class="iv-line"><span><b>${esc(l.name)}${Number(l.qty) > 1 ? ` × ${l.qty}` : ""}</b>${l.when ? `<small>${esc(l.when)}</small>` : ""}</span><b>${money(l.total, cur)}${l.list ? ` <s>${money(l.list, cur)}</s>` : ""}</b></div>`).join("")}</div>
+      <div class="iv-sum">${rate ? `<div class="iv-r"><span>${t("Before tax")}</span><b>${money(inv.subtotal, cur)}</b></div>${taxRows}` : ""}<div class="iv-r big"><span>${t("Total")}${rate && t2.inclusive ? ` <small>${t("incl. tax")}</small>` : ""}</span><b>${money(inv.total, cur)}</b></div></div>
+      ${(inv.payments || []).length ? `<div class="iv-pays"><small>${t("Paid with")}</small><div>${inv.payments.map((x) => `<span class="iv-pay">${(PAY_METHODS[x.method] || PAY_METHODS.other)[0]} ${esc(t((PAY_METHODS[x.method] || PAY_METHODS.other)[1]))} · ${money(x.amount, cur)}</span>`).join("")}</div></div>` : ""}
+      ${(inv.credits || []).length ? `<div class="iv-pays"><small>${t("Credit notes")}</small><div>${inv.credits.map((c) => `<a class="iv-pay" href="${esc(invoiceUrl(c.token))}">↩ ${esc(c.number)} · ${money(c.total, cur)}</a>`).join("")}</div></div>` : ""}
+      ${inv.reason ? `<p class="tiny" style="opacity:.75">${esc(inv.reason)}</p>` : ""}
+      <div class="iv-parties">
+        <div><small>${t("From")}</small><b>${esc(inv.seller.name)}</b>${inv.seller.tax_id ? `<span>${esc(inv.seller.country === "IN" ? "GSTIN" : inv.seller.country === "AE" ? "TRN" : (inv.seller.tax_name || "VAT") + " no.")} ${esc(inv.seller.tax_id)}</span>` : ""}${inv.seller.phone ? `<span>+${esc(digits(inv.seller.phone))}</span>` : ""}</div>
+        <div><small>${t("To")}</small><b>${esc(inv.buyer && inv.buyer.name || "")}</b>${inv.buyer && inv.buyer.tax_id ? `<span>${esc(inv.seller.country === "IN" ? "GSTIN" : "TRN")} ${esc(inv.buyer.tax_id)}</span>` : ""}${inv.buyer && inv.buyer.address ? `<span>${esc(inv.buyer.address)}</span>` : ""}</div>
+      </div>
+      <div class="iv-qr"><div class="qr-box">${qrSvg(inv.qr || link, 104)}</div><small>${inv.qr ? t("ZATCA e-invoice QR — scan with the VAT app") : t("Scan to open this invoice")}</small></div>
+    </article>
+    <div class="iv-actions no-print">
+      <a class="btn block wa" target="_blank" rel="noopener" href="${waShare(`${inv.title.split(" · ")[0]} ${inv.number} from ${inv.seller.name} — ${money(inv.total, cur)}: ${link}`)}">${t("Share on WhatsApp")}</a>
+      <div class="grid2"><button class="btn ghost" id="ivpdf">⬇ ${t("Save as PDF")}</button><button class="btn ghost" id="ivwal" title="${esc(t("Coming soon"))}">🪪 ${t("Add to Wallet")}</button></div>
+      <p class="tiny faint" style="text-align:center">${t("Issued electronically by {name} with Slot. Invoices are never edited; corrections are made with a credit note.", { name: esc(inv.seller.name) })}</p>
+    </div>
+    ${VIRAL}
+  </div>`;
+  document.getElementById("ivpdf").onclick = () => window.print();
+  document.getElementById("ivwal").onclick = () => toast(t("Apple & Google Wallet passes are coming — save the PDF or keep this link for now."));
+}
+
 // ================= Slot Pass =================
 // Member card on the Slot Pass: earn, burn, tiers, plans, wallet, invite.
 async function clubSection(bookingId, p, slot) {
@@ -1447,6 +1600,8 @@ async function renderPass(id) {
     ${ps === "verify" ? `<div class="paynote">💸 ${t("{name} is checking your payment. Your slot is confirmed.", { name: esc(firstName(p.display_name)) })}</div>` : ""}
     ${ps === "refund_due" ? `<div class="paynote rose">Your payment arrived just after the time was taken. ${esc(firstName(p.display_name))} will refund you — or message them to pick another time.</div>` : ""}
     ${pass.status === "confirmed" && rest > 0 && !pass.paid && ps !== "verify" && liveRule(p, svc).options.some((o) => o === "full" || o === "deposit") ? `<button class="btn block liquid-btn" id="paynow"><span>${t("Pay {x} now", { x: money(rest, p.currency) })}</span></button><button class="btn block ghost" id="paidnow" hidden>${t("I've paid")}</button>` : ""}
+    <div id="invslot"></div>
+    ${["confirmed", "completed"].includes(pass.status) && rest > 0 && !pass.paid && !pass.credits ? `<button class="link small" id="partpaid" style="display:block;margin:0 auto">${t("Paid some of it already? Tell {name}", { name: esc(firstName(p.display_name)) })}</button>` : ""}
     ${pass.status === "confirmed" ? `
     <div class="pass-actions">
       <a class="qa" target="_blank" rel="noopener" href="${gcalLink({ title:`${svc.name} with ${p.display_name}`, start, end, details:`Slot Pass: ${link}`, location: svc.mode === "online" ? svc.meet_url || "" : p.location || "" })}"><i>📅</i>${t("Add to calendar")}</a>
@@ -1478,6 +1633,19 @@ async function renderPass(id) {
   if (pd) pd.onclick = async () => { try { await api.claim(id, "transfer"); } catch {} toast("Thanks! The payment will be checked."); renderPass(id); };
   const sp = document.getElementById("sharep");
   if (sp) sp.onclick = async () => { const text = `My Slot Pass — ${svc.name}, ${fmtDate(start, tz)} ${fmtTime(start, tz)}: ${link}`; try { if (navigator.share) return await navigator.share({ title:"Slot Pass", text, url:link }); } catch { return; } copy(link, "Pass link copied"); };
+  api.passInvoice(id).then((tok) => { const el = document.getElementById("invslot"); if (tok && el) el.innerHTML = `<a class="inv-link" href="${esc(invoiceUrl(tok))}" data-nav><span>🧾</span><b>${t("Your invoice")}</b><em>›</em></a>`; }).catch(() => {});
+  // Remote split: part online, part by transfer or UPI — the business checks it against their bank.
+  const pp = document.getElementById("partpaid"); if (pp) pp.onclick = () => {
+    const methods = p.currency === "INR" ? ["upi", "transfer", "card"] : ["transfer", "card", "cash"];
+    const m = sheet(`<h3>${esc(t("Tell {name} what you paid", { name: firstName(p.display_name) }))}</h3>
+      <p class="small muted">${esc(t("{x} is still open on this booking. They'll check it and your pass updates.", { x: money(rest, p.currency) }))}</p>
+      <label class="f"><span>${t("Amount")} (${esc(p.currency)})</span><input class="input" id="rpa" type="number" min="1" inputmode="decimal" value="${rest}"></label>
+      <div class="chips" id="rpm">${methods.map((k, i) => `<button class="chipb ${i ? "" : "on"}" data-m="${k}">${PAY_METHODS[k][0]} ${esc(t(PAY_METHODS[k][1]))}</button>`).join("")}</div>
+      <label class="f"><span>${t("Reference (optional)")}</span><input class="input" id="rpr" maxlength="120" placeholder="${esc(t("e.g. transfer ref or UPI transaction ID"))}"></label>
+      <button class="btn block" id="rpgo">${t("Send to {name}", { name: esc(firstName(p.display_name)) })}</button>`);
+    let meth = methods[0]; m.el.querySelectorAll("#rpm .chipb").forEach((b) => b.onclick = () => { meth = b.dataset.m; m.el.querySelectorAll("#rpm .chipb").forEach((x) => x.classList.toggle("on", x === b)); });
+    m.el.querySelector("#rpgo").onclick = async () => { const amt = Number(m.el.querySelector("#rpa").value);
+      try { await api.reportPayment(id, amt, meth, m.el.querySelector("#rpr").value.trim()); m.close(); toast(t("Sent ✓ — they'll confirm once it shows in their account.")); renderPass(id); } catch (e) { toast(/amount_invalid/.test(String(e && e.message)) ? t("That's more than what's open on this booking.") : errMsg(e)); } }; };
   const ea = document.getElementById("eaddr"); if (ea) ea.onclick = () => {
     const m = sheet(`<h3>${esc(t("Where should {name} come?", { name: firstName(p.display_name) }))}</h3>
       <textarea class="input addr" id="na" rows="3" placeholder="${esc(t("Building, flat / villa no., area · gate code"))}">${esc(pass.address || savedAddr(p.handle))}</textarea>
