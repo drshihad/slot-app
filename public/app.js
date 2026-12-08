@@ -25,7 +25,7 @@ function sbLite(url, key) {
       eq(c, v) { q.push(`${c}=eq.${enc(v)}`); return b; }, neq(c, v) { q.push(`${c}=neq.${enc(v)}`); return b; },
       gt(c, v) { q.push(`${c}=gt.${enc(v)}`); return b; }, gte(c, v) { q.push(`${c}=gte.${enc(v)}`); return b; },
       lt(c, v) { q.push(`${c}=lt.${enc(v)}`); return b; }, lte(c, v) { q.push(`${c}=lte.${enc(v)}`); return b; },
-      in(c, v) { q.push(`${c}=in.${enc(v)}`); return b; },
+      in(c, v) { q.push(`${c}=in.${enc(v)}`); return b; }, is(c, v) { q.push(`${c}=is.${v === null ? "null" : v}`); return b; },
       order(c, o = {}) { q.push(`order=${c}.${o.ascending === false ? "desc" : "asc"}`); return b; }, limit(n) { q.push(`limit=${n}`); return b; },
       maybeSingle() { st.single = "maybe"; return b; }, single() { st.single = "one"; return b; },
       insert(row) { st.method = "POST"; st.body = row; return b; }, upsert(row) { st.method = "POST"; st.body = row; st.prefer.push("resolution=merge-duplicates"); return b; },
@@ -183,6 +183,7 @@ const EXAMPLES = {
 const ERRORS = {
   not_enough_points:"Not enough points for that reward yet.", club_off:"This club is paused right now.", gift_not_paid:"This gift card goes live once the business confirms the payment.", gift_used:"This gift card has already been used.", gifts_off:"Gift cards aren't available here right now.", bad_amount:"Please choose an amount.", too_many:"Too many tries — please wait a little.",
   slot_taken:"Someone just took that slot. Please pick another time.",
+  staff_taken:"That person just got booked at this time. Pick another time, or choose \"Any available\".",
   outside_hours:"That time is outside working hours.",
   slot_in_past:"That time has already passed.",
   name_required:"Please enter a name.",
@@ -326,7 +327,15 @@ function seatsLeft(service, start, end, busy, pd, travelMs = 0) {
   }
   return Math.max(0, cap - taken);
 }
-function computeSlots({ key, hours, service, busy, tz, buffer, excludeRange, travel = 0, services = null }) {
+// ---------- teams ----------
+// A person can take a service when it's on their list (no list = everything) and they're working then (own hours, else the business hours).
+const canDo = (st, svc) => !!st && st.active !== false && st.bookable !== false && (!st.service_ids || !st.service_ids.length || st.service_ids.includes(svc.id));
+const onShift = (st, wd, mins, dur) => !st.hours || !st.hours.length || st.hours.some((h) => h.weekday === wd && mins >= hhmmToMin(h.start_time) && mins + dur <= hhmmToMin(h.end_time));
+const teamFor = (team, svc) => (team || []).filter((st) => canDo(st, svc));
+const STAFF_COLORS = ["#0E9F6E", "#4C6EF5", "#E8590C", "#AE3EC9", "#1098AD", "#D6336C", "#5C940D", "#F08C00"];
+const staffColor = (st, i = 0) => (st && st.color) || STAFF_COLORS[i % STAFF_COLORS.length];
+const staffDot = (st, i) => `<i class="sdot" style="background:${esc(staffColor(st, i))}">${esc(initials(st.name))}</i>`;
+function computeSlots({ key, hours, service, busy, tz, buffer, excludeRange, travel = 0, services = null, team = null, staffId = null }) {
   if (isVisit(service)) buffer = (buffer || 0) + travel;
   if (services) busy = busy.map((b) => b.mode ? b : { ...b, mode: (services.find((x) => x.id === b.service_id) || {}).mode });
   const wd = weekdayOf(key), dur = service.duration_min, step = dur + (buffer || 0);
@@ -340,9 +349,16 @@ function computeSlots({ key, hours, service, busy, tz, buffer, excludeRange, tra
       if (seen.has(t)) continue;
       const start = keyToUtc(key, t, tz), end = new Date(+start + dur * 60000);
       if (+start < now) continue;
-      const left = seatsLeft(service, start, end, blocked, pd, travel * 60000);
+      let left, free = null;
+      const crew = team && team.length ? teamFor(team, service).filter((x) => !staffId || x.id === staffId) : null;
+      if (crew) {
+        if (!crew.length) continue;
+        const session = (service.capacity || 1) > 1 && blocked.find((b) => b.service_id === service.id && +new Date(b.starts_at) === +start);
+        if (session) { if (staffId && session.staff_id && session.staff_id !== staffId) continue; left = seatsLeft(service, start, end, blocked.filter((b) => !b.staff_id || b.staff_id === session.staff_id), pd, travel * 60000); free = session.staff_id ? [session.staff_id] : []; }
+        else { free = crew.filter((x) => onShift(x, wd, t, dur) && seatsLeft(service, start, end, blocked.filter((b) => !b.staff_id || b.staff_id === x.id), pd, travel * 60000) > 0).map((x) => x.id); left = free.length ? (service.capacity || 1) : 0; }
+      } else left = seatsLeft(service, start, end, blocked, pd, travel * 60000);
       if (!left) continue;
-      seen.add(t); out.push({ start, end, mins: t, label: minToHHMM(t), left });
+      seen.add(t); out.push({ start, end, mins: t, label: minToHHMM(t), left, staff: free });
     }
   }
   return out.sort((a, b) => a.mins - b.mins);
@@ -421,10 +437,10 @@ function sheet(html, { onClose } = {}) {
 
 // ---------- WhatsApp preview: the customer's chat, drawn the way WhatsApp draws it ----------
 // ask(text) -> { text, ui } (the assistant's reply)   flow(req) -> next screen of the booking form (see slotFlow in brain.js)
-function pickSlot({ p, service, hours, busy, excludeRange, title = "Pick a new time" }) {
+function pickSlot({ p, service, hours, busy, excludeRange, title = "Pick a new time", team = null, staffId = null }) {
   return new Promise((resolve) => {
     const tz = p.timezone, days = Array.from({ length: 21 }, (_, i) => addDays(todayIn(tz), i));
-    const slotsOn = (k) => computeSlots({ key: k, hours, service, busy, tz, buffer: p.buffer_min, excludeRange, travel: p.travel_min || 0 });
+    const slotsOn = (k) => computeSlots({ key: k, hours, service, busy, tz, buffer: p.buffer_min, excludeRange, travel: p.travel_min || 0, team, staffId });
     let day = days.find((k) => slotsOn(k).length) || days[0], chosen = null;
     const s = sheet(`<h3>${esc(title)}</h3><div id="pk"></div>`, { onClose: () => resolve(chosen) });
     const draw = () => {
@@ -604,7 +620,9 @@ function demoCheckSlot(s, svc, start, excludeId, seats = 1) {
   if (!hoursFor(s.hours, svc, weekdayOf(key)).some((h) => sm >= hhmmToMin(h.start_time) && em <= hhmmToMin(h.end_time))) throw new Error("outside_hours");
   if (!onDay(svc, weekdayOf(key))) throw new Error("outside_hours");
   const busy = s.bookings.filter((b) => b.id !== excludeId && ACTIVE(b)).map((b) => ({ ...b, mode: occOf(s, b.service_id).mode, exclusive: !!b.is_block || occOf(s, b.service_id).capacity === 1 }));
-  const left = seatsLeft(svc, start, end, busy, gapFor(p, svc) * 60000, (p.travel_min || 0) * 60000);
+  const team = (s.staff || []).filter((x) => x.active !== false && x.bookable !== false);
+  const left = team.length && !((svc.capacity || 1) > 1 && busy.some((b) => b.service_id === svc.id && +new Date(b.starts_at) === +start)) ? (svc.capacity || 1) // per person: demoAssign checks overlaps
+    : seatsLeft(svc, start, end, busy, gapFor(p, svc) * 60000, (p.travel_min || 0) * 60000);
   if (left < seats) throw new Error(svc.capacity > 1 && left === 0 && busy.some((b) => b.service_id === svc.id && +new Date(b.starts_at) === +start) ? "class_full" : "slot_taken");
   return end;
 }
@@ -614,6 +632,23 @@ function demoCredit(s, b, newStatus) {
 }
 const sortById = (list) => list.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
 
+// Signed in as a manager or staff member of another person's business: { pid, role, staffId, name }.
+let TEAM_CTX = null;
+const pidOf = (s) => (TEAM_CTX && TEAM_CTX.pid) || pidOf(s);
+const myRole = () => (TEAM_CTX ? TEAM_CTX.role : "owner");
+// Demo: pick who takes a booking (a class joins its session's coach), mirroring the engine's _assign.
+function demoAssign(s, svc, start, end, excludeId, want) {
+  const team = (s.staff || []).filter((x) => x.active !== false && x.bookable !== false);
+  if (!team.length) return null;
+  const live = s.bookings.filter((b) => b.id !== excludeId && ACTIVE(b));
+  if ((svc.capacity || 1) > 1) { const sess = live.find((b) => b.service_id === svc.id && +new Date(b.starts_at) === +start); if (sess) return sess.staff_id || null; }
+  const p = s.provider, key = dayKey(partsInTz(start, p.timezone)), wd = weekdayOf(key), mins = minsOfDay(start, p.timezone);
+  const free = team.filter((x) => canDo(x, svc) && onShift(x, wd, mins, svc.duration_min) && (!want || x.id === want)
+    && seatsLeft(svc, start, end, live.filter((b) => !b.staff_id || b.staff_id === x.id).map((b) => ({ ...b, mode: occOf(s, b.service_id).mode, exclusive: !!b.is_block || occOf(s, b.service_id).capacity === 1 })), gapFor(p, svc) * 60000, (p.travel_min || 0) * 60000) > 0);
+  if (!free.length) throw new Error(want ? "staff_taken" : "slot_taken");
+  const load = (x) => live.filter((b) => b.staff_id === x.id && dayKey(partsInTz(new Date(b.starts_at), p.timezone)) === key).length;
+  return free.sort((a, z) => load(a) - load(z) || (a.sort || 0) - (z.sort || 0))[0].id;
+}
 const api = DEMO ? {
   async session() { return { user: { id:"demo-provider", email:"demo@slot" } }; },
   async signOut() { localStorage.removeItem(DemoStore.key); },
@@ -623,13 +658,28 @@ const api = DEMO ? {
   async hours() { return DemoStore.load().hours; },
   async busy(h, from, to) { const s = DemoStore.load();
     return s.bookings.filter((b) => ACTIVE(b) && new Date(b.starts_at) < to && new Date(b.ends_at) > from)
-      .map((b) => ({ starts_at:b.starts_at, ends_at:b.ends_at, service_id:b.service_id, seats:b.seats || 1, exclusive: !!b.is_block || occOf(s, b.service_id).capacity === 1 })); },
-  async book(h, serviceId, start, name, phone, seats = 1) {
+      .map((b) => ({ starts_at:b.starts_at, ends_at:b.ends_at, service_id:b.service_id, seats:b.seats || 1, staff_id:b.staff_id || null, exclusive: !!b.is_block || occOf(s, b.service_id).capacity === 1 })); },
+  async teamClaim() { return []; },
+  async providerById() { return DemoStore.load().provider; },
+  async team() { return (DemoStore.load().staff || []).filter((x) => x.active !== false && x.bookable !== false).sort((a, z) => (a.sort || 0) - (z.sort || 0)); },
+  async staffAll() { return (DemoStore.load().staff || []).filter((x) => x.active !== false).sort((a, z) => (a.sort || 0) - (z.sort || 0)); },
+  async saveStaff(x) { const s = DemoStore.load(); s.staff = s.staff || [];
+    if (!s.staff.some((m) => m.role === "owner") && x.role !== "owner") { s.staff.push({ id: "st0", name: hiName(s.provider.display_name) || "Me", role: "owner", bookable: true, active: true, sort: 0, service_ids: null, hours: [] });
+      s.bookings.forEach((b) => { if (!b.staff_id && !b.is_block) b.staff_id = "st0"; }); }
+    const row = { ...x, sort: x.sort ?? s.staff.length };
+    if (x.id) Object.assign(s.staff.find((m) => m.id === x.id), row); else { row.id = "st" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); s.staff.push(row); }
+    DemoStore.save(s); return row; },
+  async removeStaff(id) { const s = DemoStore.load(), m = (s.staff || []).find((x) => x.id === id); if (m) m.active = false; DemoStore.save(s); },
+  async rooms() { return (DemoStore.load().resources || []).filter((x) => x.active !== false); },
+  async saveRoom(x) { const s = DemoStore.load(); s.resources = s.resources || []; if (x.id) Object.assign(s.resources.find((r) => r.id === x.id), x); else s.resources.push({ ...x, id: "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), active: true }); DemoStore.save(s); },
+  async removeRoom(id) { const s = DemoStore.load(), r = (s.resources || []).find((x) => x.id === id); if (r) r.active = false; DemoStore.save(s); },
+  async book(h, serviceId, start, name, phone, seats = 1, staffId = null) {
     const s = DemoStore.load(), svc = s.services.find((x) => x.id === serviceId), p = s.provider;
     if ((name || "").trim().length < 2) throw new Error("name_required");
     if (digits(phone).length < 8) throw new Error("phone_required");
     seats = svc.capacity > 1 ? Math.max(1, Math.min(seats, 50)) : 1;
     const end = demoCheckSlot(s, svc, start, null, seats);
+    const who = demoAssign(s, svc, start, end, null, staffId);
     const pr = priceAt(svc, start);
     let amount = pr.price * seats, list = svc.price * seats, pass = null, newPass = false;
     if (svc.sessions > 1) {
@@ -638,12 +688,12 @@ const api = DEMO ? {
       pass.credits_used++;
     }
     const b = { id:"b" + Date.now(), provider_id:p.id, service_id:svc.id, pass_id: pass && pass.id, client_name:name.trim(), client_phone:digits(phone), seats, exclusive: svc.capacity === 1,
-      starts_at:start.toISOString(), ends_at:end.toISOString(), status:"confirmed", amount, list_price:list, paid:false, channel:CHANNEL, created_at:new Date().toISOString() };
+      starts_at:start.toISOString(), ends_at:end.toISOString(), status:"confirmed", amount, list_price:list, paid:false, channel:CHANNEL, created_at:new Date().toISOString(), staff_id: who };
     s.bookings.push(b); DemoStore.save(s);
     return { booking_id:b.id, starts_at:b.starts_at, ends_at:b.ends_at, amount, list_price:list, discount_pct:pr.pct, currency:p.currency, new_pass:newPass, seats, credits_left: pass ? pass.credits_total - pass.credits_used : null };
   },
-  async hold(h, serviceId, start, name, phone, seats = 1) {
-    const r = await this.book(h, serviceId, start, name, phone, seats);
+  async hold(h, serviceId, start, name, phone, seats = 1, staffId = null) {
+    const r = await this.book(h, serviceId, start, name, phone, seats, staffId);
     const s = DemoStore.load(), b = s.bookings.find((x) => x.id === r.booking_id);
     b.status = "held"; b.hold_expires_at = new Date(Date.now() + 15 * 60000).toISOString();
     b.deposit = depositFor(s.provider, b.amount); b.prepaid = 0; b.payment_status = b.deposit > 0 ? "pending" : "none"; DemoStore.save(s);
@@ -733,6 +783,7 @@ const api = DEMO ? {
     const svc = s.services.find((x) => x.id === b.service_id), ps = b.pass_id && s.passes.find((x) => x.id === b.pass_id);
     return { id:b.id, starts_at:b.starts_at, ends_at:b.ends_at, status:b.status, hold_expires_at:b.hold_expires_at, amount:b.amount, list_price:b.list_price, paid:b.paid, seats:b.seats || 1, channel:b.channel, client_first:b.client_name.split(" ")[0],
       deposit: b.deposit || 0, prepaid: b.prepaid || 0, payment_status: b.payment_status || "none", address: b.address || null, topic: b.topic || null,
+      staff_name: ((s.staff || []).find((x) => x.id === b.staff_id) || {}).name || null,
       service:{ ...svc }, provider:{ ...s.provider }, credits: ps ? { total:ps.credits_total, used:ps.credits_used } : null };
   },
   async reschedule(id, start) {
@@ -789,37 +840,59 @@ const api = DEMO ? {
   async signOut() { await sb.auth.signOut(); },
   async providerByHandle(h) { const { data, error } = await sb.from("providers").select("*").eq("handle", h).maybeSingle(); if (error) throw error; return data; },
   async services(pid) { const { data, error } = await sb.from("services").select("*").eq("provider_id", pid).eq("active", true).order("sort"); if (error) throw error; return data; },
-  async allServices() { const s = await this.session(); const { data } = await sb.from("services").select("*").eq("provider_id", s.user.id); return data || []; },
-  async hours(pid) { const { data, error } = await sb.from("availability").select("weekday,start_time,end_time,service_id").eq("provider_id", pid); if (error) throw error;
+  async allServices() { const s = await this.session(); const { data } = await sb.from("services").select("*").eq("provider_id", pidOf(s)); return data || []; },
+  async hours(pid) { const { data, error } = await sb.from("availability").select("weekday,start_time,end_time,service_id").eq("provider_id", pid).is("staff_id", null); if (error) throw error;
     return data.map((h) => ({ ...h, start_time:h.start_time.slice(0, 5), end_time:h.end_time.slice(0, 5) })); },
   async busy(h, from, to) { const { data, error } = await sb.rpc("get_occupancy", { p_handle:h, p_from:from.toISOString(), p_to:to.toISOString() }); if (error) throw error; return data; },
-  async book(h, serviceId, start, name, phone, seats = 1) { const { data, error } = await sb.rpc("book_slot", { p_handle:h, p_service_id:serviceId, p_starts_at:start.toISOString(), p_client_name:name, p_client_phone:phone, p_channel:CHANNEL, p_seats:seats }); if (error) throw error; return data; },
-  async hold(h, serviceId, start, name, phone, seats = 1) { const { data, error } = await sb.rpc("hold_slot", { p_handle:h, p_service_id:serviceId, p_starts_at:start.toISOString(), p_client_name:name, p_client_phone:phone, p_channel:CHANNEL, p_seats:seats, p_hold_minutes:15, p_confirm:false }); if (error) throw error; return data; },
+  async book(h, serviceId, start, name, phone, seats = 1, staffId = null) { const { data, error } = await sb.rpc("book_slot", { p_handle:h, p_service_id:serviceId, p_starts_at:start.toISOString(), p_client_name:name, p_client_phone:phone, p_channel:CHANNEL, p_seats:seats, p_staff_id:staffId }); if (error) throw error; return data; },
+  async hold(h, serviceId, start, name, phone, seats = 1, staffId = null) { const { data, error } = await sb.rpc("hold_slot", { p_handle:h, p_service_id:serviceId, p_starts_at:start.toISOString(), p_client_name:name, p_client_phone:phone, p_channel:CHANNEL, p_seats:seats, p_hold_minutes:15, p_confirm:false, p_staff_id:staffId }); if (error) throw error; return data; },
+  async team(h) { const { data, error } = await sb.rpc("get_team", { p_handle: h }); if (error) throw error; return data || []; },
+  async staffAll() { const s = await this.session(), pid = pidOf(s);
+    const [{ data: list, error }, { data: hrs }] = await Promise.all([sb.from("staff").select("*").eq("provider_id", pid).eq("active", true).order("sort"), sb.from("availability").select("staff_id,weekday,start_time,end_time").eq("provider_id", pid)]);
+    if (error) throw error; return (list || []).map((m) => ({ ...m, hours: (hrs || []).filter((h) => h.staff_id === m.id) })); },
+  async saveStaff(x) { const s = await this.session(), pid = pidOf(s);
+    if (x.role !== "owner" && myRole() === "owner") { const { data: own } = await sb.from("staff").select("id").eq("provider_id", pid).eq("role", "owner").limit(1);
+      if (!own || !own.length) { const me = await this.myProvider();
+        const { data: o, error: oe } = await sb.from("staff").insert({ provider_id: pid, name: hiName(me.display_name) || "Me", role: "owner", user_id: s.user.id, bookable: true, sort: 0 }).select("id").single(); if (oe) throw oe;
+        await sb.from("bookings").update({ staff_id: o.id }).eq("provider_id", pid).is("staff_id", null).eq("is_block", false).gte("starts_at", new Date(Date.now() - 86400000).toISOString()); } }
+    const { hours, id, ...row } = x; row.provider_id = pid; if (row.email) row.email = row.email.trim().toLowerCase() || null;
+    const q = id ? sb.from("staff").update(row).eq("id", id).select("*").single() : sb.from("staff").insert(row).select("*").single();
+    const { data, error } = await q; if (error) throw error;
+    if (hours) { await sb.from("availability").delete().eq("staff_id", data.id);
+      if (hours.length) { const { error: he } = await sb.from("availability").insert(hours.map((h) => ({ provider_id: pid, staff_id: data.id, weekday: h.weekday, start_time: h.start_time, end_time: h.end_time }))); if (he) throw he; } }
+    return data; },
+  async removeStaff(id) { const { error } = await sb.from("staff").update({ active: false, user_id: null }).eq("id", id); if (error) throw error; },
+  async rooms() { const s = await this.session(); const { data } = await sb.from("resources").select("*").eq("provider_id", pidOf(s)).eq("active", true).order("sort"); return data || []; },
+  async saveRoom(x) { const s = await this.session(), { id, ...row } = x; row.provider_id = pidOf(s);
+    const { error } = id ? await sb.from("resources").update(row).eq("id", id) : await sb.from("resources").insert(row); if (error) throw error; },
+  async removeRoom(id) { const { error } = await sb.from("resources").update({ active: false }).eq("id", id); if (error) throw error; },
+  async teamClaim() { const { data, error } = await sb.rpc("team_claim"); if (error) throw error; return data || []; },
+  async providerById(id) { const { data, error } = await sb.from("providers").select("*").eq("id", id).maybeSingle(); if (error) throw error; return data; },
   async clients() { const { data } = await sb.from("clients").select("*"); return data || []; },
   async clubLedger() { const { data } = await sb.from("club_ledger").select("phone,delta,unit,kind,note,created_at").order("created_at", { ascending: false }).limit(20000); return data || []; },
-  async addLedger(r) { const s = await this.session(); const { error } = await sb.from("club_ledger").insert({ provider_id: s.user.id, phone: r.phone, delta: r.delta, unit: r.unit || "pts", kind: r.kind, note: r.note || null }); if (error) throw error; },
+  async addLedger(r) { const s = await this.session(); const { error } = await sb.from("club_ledger").insert({ provider_id: pidOf(s), phone: r.phone, delta: r.delta, unit: r.unit || "pts", kind: r.kind, note: r.note || null }); if (error) throw error; },
   async redemptions() { const { data } = await sb.from("club_redemptions").select("*").eq("status", "ready").order("created_at", { ascending: false }); return data || []; },
   async useRedemption(id) { const { error } = await sb.from("club_redemptions").update({ status: "used", used_at: new Date().toISOString() }).eq("id", id); if (error) throw error; },
-  async saveClub(club) { const s = await this.session(); const { error } = await sb.from("providers").update({ club }).eq("id", s.user.id); if (error) throw error; },
+  async saveClub(club) { const s = await this.session(); const { error } = await sb.from("providers").update({ club }).eq("id", pidOf(s)); if (error) throw error; },
   async member(bookingId) { if (!/^[0-9a-f-]{36}$/i.test(bookingId)) return null; const { data, error } = await sb.rpc("get_member", { p_booking_id: bookingId }); if (error) throw error; return data; },
   async redeem(bookingId, rid) { const { data, error } = await sb.rpc("redeem_reward", { p_booking_id: bookingId, p_reward_id: rid }); if (error) throw error; return data; },
-  async saveClient(phone, patch) { const s = await this.session(); const { data, error } = await sb.from("clients").upsert({ provider_id: s.user.id, phone, ...patch, updated_at: new Date().toISOString() }, { onConflict: "provider_id,phone" }).select("*").single(); if (error) throw error; return data; },
+  async saveClient(phone, patch) { const s = await this.session(); const { data, error } = await sb.from("clients").upsert({ provider_id: pidOf(s), phone, ...patch, updated_at: new Date().toISOString() }, { onConflict: "provider_id,phone" }).select("*").single(); if (error) throw error; return data; },
   async crmMessages() { const { data } = await sb.from("crm_messages").select("client_phone,kind,campaign_id,sent_at").gte("sent_at", new Date(Date.now() - 365 * 86400000).toISOString()).order("sent_at", { ascending: false }).limit(5000); return data || []; },
-  async logMessage(m) { const s = await this.session(); await sb.from("crm_messages").insert({ provider_id: s.user.id, client_phone: m.client_phone, kind: m.kind, campaign_id: m.campaign_id || null }); },
+  async logMessage(m) { const s = await this.session(); await sb.from("crm_messages").insert({ provider_id: pidOf(s), client_phone: m.client_phone, kind: m.kind, campaign_id: m.campaign_id || null }); },
   async campaigns() { const { data } = await sb.from("campaigns").select("*").order("created_at", { ascending: false }).limit(50); return data || []; },
-  async addCampaign(c) { const s = await this.session(); const { data, error } = await sb.from("campaigns").insert({ provider_id: s.user.id, ...c }).select("*").single(); if (error) throw error; return data; },
-  async saveCrm(crm) { const s = await this.session(); const { error } = await sb.from("providers").update({ crm }).eq("id", s.user.id); if (error) throw error; },
+  async addCampaign(c) { const s = await this.session(); const { data, error } = await sb.from("campaigns").insert({ provider_id: pidOf(s), ...c }).select("*").single(); if (error) throw error; return data; },
+  async saveCrm(crm) { const s = await this.session(); const { error } = await sb.from("providers").update({ crm }).eq("id", pidOf(s)); if (error) throw error; },
   async forgetClient(phone) { const s = await this.session();
-    await sb.from("clients").delete().eq("provider_id", s.user.id).eq("phone", phone); await sb.from("crm_messages").delete().eq("provider_id", s.user.id).eq("client_phone", phone);
-    const { error } = await sb.from("bookings").update({ client_name: "Deleted client", client_phone: "" }).eq("provider_id", s.user.id).eq("client_phone", phone); if (error) throw error; },
+    await sb.from("clients").delete().eq("provider_id", pidOf(s)).eq("phone", phone); await sb.from("crm_messages").delete().eq("provider_id", pidOf(s)).eq("client_phone", phone);
+    const { error } = await sb.from("bookings").update({ client_name: "Deleted client", client_phone: "" }).eq("provider_id", pidOf(s)).eq("client_phone", phone); if (error) throw error; },
   async joinList(h, name, phone, source) { const { error } = await sb.rpc("join_list", { p_handle: h, p_name: name, p_phone: phone, p_source: source }); if (error) throw error; },
   async checkinLookup(h, phone) { const { data, error } = await sb.rpc("checkin_lookup", { p_handle: h, p_phone: phone }); if (error) throw error; return data; },
   async savePaymentAccounts(list) { const s = await this.session();
-    for (const a of list) { const { error } = await sb.from("payment_accounts").upsert({ provider_id: s.user.id, gateway: a.gateway, details: a.details || {}, is_primary: !!a.is_primary }, { onConflict: "provider_id,gateway" }); if (error) throw error; } },
+    for (const a of list) { const { error } = await sb.from("payment_accounts").upsert({ provider_id: pidOf(s), gateway: a.gateway, details: a.details || {}, is_primary: !!a.is_primary }, { onConflict: "provider_id,gateway" }); if (error) throw error; } },
   async paymentAccounts() { const { data } = await sb.from("payment_accounts").select("gateway,status,details,is_primary"); return data || []; },
   async waAccount() { const { data } = await sb.from("whatsapp_accounts").select("*").maybeSingle(); return data; },
   async pricing() { const { data, error } = await sb.rpc("slot_pricing"); if (error) throw error; return data; },
-  async waRequest(mode) { const s = await this.session(); const { data, error } = await sb.from("whatsapp_accounts").upsert({ provider_id: s.user.id, mode: mode === "cloud" ? "cloud" : "coexist", status: "requested" }).select("*").single(); if (error) throw error; return data; },
+  async waRequest(mode) { const s = await this.session(); const { data, error } = await sb.from("whatsapp_accounts").upsert({ provider_id: pidOf(s), mode: mode === "cloud" ? "cloud" : "coexist", status: "requested" }).select("*").single(); if (error) throw error; return data; },
   async waConnect(body) { const s = await this.session(); const r = await fetch(CFG.supabaseUrl + "/functions/v1/slot-wa/connect", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + s.access_token }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "connect_failed"); return j.account; },
   async waDisconnect() { const s = await this.session(); await fetch(CFG.supabaseUrl + "/functions/v1/slot-wa/disconnect", { method: "POST", headers: { Authorization: "Bearer " + s.access_token } }); },
@@ -827,7 +900,7 @@ const api = DEMO ? {
     const j = await r.json(); if (!r.ok) throw new Error(j.error || "connect_failed"); return j; },
   async refreshStripe() { const s = await this.session(); const r = await fetch(API_URL + "/connect/stripe/refresh", { method: "POST", headers: { Authorization: "Bearer " + s.access_token } }); return r.json(); },
   async savePush(sub) { const s = await this.session(), j = sub.toJSON();
-    const { error } = await sb.from("push_subscriptions").upsert({ provider_id: s.user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, lang: LANG }, { onConflict: "endpoint" }); if (error) throw error; },
+    const { error } = await sb.from("push_subscriptions").upsert({ provider_id: pidOf(s), endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, lang: LANG }, { onConflict: "endpoint" }); if (error) throw error; },
   async payConfig() { try { const r = await fetch(API_URL + "/pay/config"); return await r.json(); } catch { return { stripe: false, razorpay: false }; } },
   async payStart(id, ret) { const r = await fetch(API_URL + "/pay/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ booking_id: id, return_url: ret }) });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || "payment_failed"); return j; },
@@ -846,7 +919,7 @@ const api = DEMO ? {
   async getPass(id) { if (!/^[0-9a-f-]{36}$/i.test(id)) return null; const { data, error } = await sb.rpc("get_pass", { p_id:id }); if (error) throw error; return data; },
   async reschedule(id, start) { const { error } = await sb.rpc("reschedule_booking", { p_id:id, p_new_start:start.toISOString() }); if (error) throw error; },
   async joinWaitlist(h, sid, day, name, phone) { const { error } = await sb.rpc("join_waitlist", { p_handle:h, p_service_id:sid, p_day:day, p_client_name:name, p_client_phone:phone }); if (error) throw error; },
-  async myProvider() { const s = await this.session(); if (!s) return null; const { data, error } = await sb.from("providers").select("*").eq("id", s.user.id).maybeSingle(); if (error) throw error; return data; },
+  async myProvider() { const s = await this.session(); if (!s) return null; if (TEAM_CTX) return this.providerById(TEAM_CTX.pid); const { data, error } = await sb.from("providers").select("*").eq("id", s.user.id).maybeSingle(); if (error) throw error; return data; },
   async saveSetup({ provider, services, hours }) {
     const s = await this.session(), uid = s.user.id;
     const { error: e1 } = await sb.from("providers").upsert({ ...provider, id: uid });
@@ -862,7 +935,7 @@ const api = DEMO ? {
       if (x.id) { const { error } = await sb.from("services").update(row).eq("id", x.id); if (error) throw error; map[x.key] = x.id; }
       else { const { data, error } = await sb.from("services").insert(row).select("id").single(); if (error) throw error; map[x.key] = data.id; }
     }
-    const { error: e3 } = await sb.from("availability").delete().eq("provider_id", uid); if (e3) throw e3;
+    const { error: e3 } = await sb.from("availability").delete().eq("provider_id", uid).is("staff_id", null); if (e3) throw e3;
     if (hours.length) { const { error } = await sb.from("availability").insert(hours.map((h) => ({ weekday:h.weekday, start_time:h.start_time, end_time:h.end_time, service_id: h.svc ? map[h.svc] || null : null, provider_id: uid }))); if (error) throw error; }
   },
   async bookings(from, to) { const { data, error } = await sb.from("bookings").select("*").neq("status", "released").gte("starts_at", from.toISOString()).lt("starts_at", to.toISOString()).order("starts_at"); if (error) throw error; return data; },
@@ -871,7 +944,7 @@ const api = DEMO ? {
   async removeWaitlist(id) { await sb.from("waitlist").delete().eq("id", id); },
   async updateBooking(id, patch) { const { error } = await sb.from("bookings").update(patch).eq("id", id); if (error) throw error; },
   async setPlace(id, address) { const { error } = await sb.rpc("set_booking_place", { p_id: id, p_address: address }); if (error) throw error; },
-  async addBooking(row) { const s = await this.session(); const { data, error } = await sb.from("bookings").insert({ ...row, provider_id: s.user.id }).select("*").single(); if (error) throw error; return data; },
+  async addBooking(row) { const s = await this.session(); const { data, error } = await sb.from("bookings").insert({ ...row, provider_id: pidOf(s) }).select("*").single(); if (error) throw error; return data; },
   // Live engine events (any channel) for this provider's screens.
   live(pid, onEvent) {
     const ch = sb.channel("events-" + pid).on("postgres_changes", { event: "INSERT", schema: "public", table: "booking_events", filter: `provider_id=eq.${pid}` }, (m) => onEvent(m.new)).subscribe();
@@ -944,7 +1017,7 @@ async function renderStorefront(handle) {
   if (DEMO && handle !== "demo") return renderNotFound();
   const p = await api.providerByHandle(handle);
   if (!p) return renderNotFound();
-  const [services, hours] = await Promise.all([api.services(p.id), api.hours(p.id)]);
+  const [services, hours, team] = await Promise.all([api.services(p.id), api.hours(p.id), api.team(handle).catch(() => [])]);
   document.title = `Book ${p.display_name} · Slot`;
   const tz = p.timezone, skin = skinFor(p);
   const days = Array.from({ length: 21 }, (_, i) => addDays(todayIn(tz), i));
@@ -952,7 +1025,7 @@ async function renderStorefront(handle) {
   const savings = (s) => { if (s.sessions < 2) return 0; const single = services.find((x) => x.sessions === 1 && x.duration_min === s.duration_min && x.price > 0); return single ? Math.max(0, single.price * s.sessions - s.price) : 0; };
   async function loadBusy() { st.busy = await api.busy(handle, dayBoundsUtc(days[0], tz)[0], dayBoundsUtc(days[days.length - 1], tz)[1]); }
   await loadBusy();
-  const slotsOn = (k) => st.svc ? computeSlots({ key: k, hours, service: st.svc, busy: st.busy, tz, buffer: p.buffer_min, travel: p.travel_min || 0, services }) : [];
+  const slotsOn = (k) => st.svc ? computeSlots({ key: k, hours, service: st.svc, busy: st.busy, tz, buffer: p.buffer_min, travel: p.travel_min || 0, services, team, staffId: st.staff }) : [];
   const firstOpen = () => days.find((k) => slotsOn(k).length) || days[0];
   // Who is booking (a personal link from WhatsApp, or a returning visitor) and what they asked for (?svc, ?day, ?t)
   const Q = new URLSearchParams(location.search || location.hash.split("?")[1] || "");
@@ -974,7 +1047,8 @@ async function renderStorefront(handle) {
   const ctaText = () => {
     const pr = priceAt(st.svc, st.slot.start), total = st.svc.sessions > 1 ? st.svc.price : pr.price * st.seats;
     const dep = depositFor(p, total), pol = payPolicy(p);
-    return `${t("Lock {when}", { when: `${esc(fmtDate(st.slot.start, tz, { weekday:"short" }))} ${esc(fmtTime(st.slot.start, tz))}` })}${st.seats > 1 ? ` · ${st.seats} ${t("Seats").toLowerCase()}` : ""}${total ? (pol === "full" ? " " + t("& pay {x}", { x: money(total, p.currency) }) : pol === "deposit" ? ` · ${t("{x} deposit", { x: money(dep, p.currency) })}` : " · " + money(total, p.currency)) : ""}${pr.pct && st.svc.sessions === 1 ? ` (−${pr.pct}%)` : ""}`;
+    const who = st.staff && team.find((m) => m.id === st.staff);
+    return `${t("Lock {when}", { when: `${esc(fmtDate(st.slot.start, tz, { weekday:"short" }))} ${esc(fmtTime(st.slot.start, tz))}` })}${who ? ` · ${esc(firstName(who.name))}` : ""}${st.seats > 1 ? ` · ${st.seats} ${t("Seats").toLowerCase()}` : ""}${total ? (pol === "full" ? " " + t("& pay {x}", { x: money(total, p.currency) }) : pol === "deposit" ? ` · ${t("{x} deposit", { x: money(dep, p.currency) })}` : " · " + money(total, p.currency)) : ""}${pr.pct && st.svc.sessions === 1 ? ` (−${pr.pct}%)` : ""}`;
   };
   const payNote = () => { if (!st.svc.price) return ""; const pol = payPolicy(p), total = st.svc.sessions > 1 ? st.svc.price : priceAt(st.svc, st.slot.start).price * st.seats, dep = depositFor(p, total);
     const ns = p.noshow_fee_pct ? t(" Missed visits are charged {p}% of the price.", { p: p.noshow_fee_pct }) : "";
@@ -1010,12 +1084,17 @@ async function renderStorefront(handle) {
       </section>
       ${services.length ? `
       <section class="stack">
-        <h3>${LANG === "en" ? `Choose a ${esc(skin.session.toLowerCase())}` : t("Choose a service")}</h3>
+        <h3>${LANG === "en" ? `Choose ${/^[aeiou]/i.test(skin.session) ? "an" : "a"} ${esc(skin.session.toLowerCase())}` : t("Choose a service")}</h3>
         ${services.map((s) => { const sv = savings(s); return `<button class="svc ${st.svc && st.svc.id === s.id ? "on" : ""}" data-svc="${s.id}">
           <span><strong>${esc(s.name)}</strong><span class="small muted">${s.duration_min} ${t("min")}${s.capacity > 1 ? ` · ${t("Group of up to {n}", { n: s.capacity })}` : ""}${s.sessions > 1 ? ` · ${t("{n} sessions", { n: s.sessions })}` : ""}${s.mode === "online" ? ` · ${t("Online")}` : s.mode === "home" ? ` · 🚗 ${t("Comes to you")}` : ""}${svcDays(s.days) ? ` · ${svcDays(s.days).map((x) => t(WEEKDAYS[x])).join(", ")}` : ""}</span>
           ${sv ? `<span class="pill amber" style="margin-top:6px">${t("Save {x}", { x: money(sv, p.currency) })}</span>` : ""}${s.lastminute_pct ? `<span class="pill" style="margin-top:6px">${t("{p}% off last-minute", { p: s.lastminute_pct })}</span>` : ""}</span>
           <span class="price">${s.price ? money(s.price, p.currency) : t("Free")}</span></button>`; }).join("")}
       </section>
+      ${teamFor(team, st.svc).length > 1 ? `<section class="stack">
+        <h3>${t("Who would you like?")}</h3>
+        <div class="who-row" role="radiogroup"><button class="who ${st.staff ? "" : "on"}" data-who="" role="radio" aria-checked="${!st.staff}"><i class="sdot any">✦</i><span><b>${t("Any available")}</b><small>${t("Most times")}</small></span></button>
+          ${teamFor(team, st.svc).map((m) => `<button class="who ${st.staff === m.id ? "on" : ""}" data-who="${m.id}" role="radio" aria-checked="${st.staff === m.id}">${staffDot(m, team.indexOf(m))}<span><b>${esc(m.name)}</b>${m.title ? `<small>${esc(m.title)}</small>` : ""}</span></button>`).join("")}</div>
+      </section>` : ""}
       <section class="stack">
         <h3>${t("Pick a day")}</h3>
         ${dayStrip(days, st.day, tz, (k) => hoursFor(hours, st.svc, weekdayOf(k)).length)}
@@ -1054,7 +1133,8 @@ async function renderStorefront(handle) {
   const restore = (k) => { if (k.nm && document.getElementById("nm")) document.getElementById("nm").value = k.nm; if (k.ph && document.getElementById("ph")) document.getElementById("ph").value = k.ph; if (k.ad && document.getElementById("addr")) document.getElementById("addr").value = k.ad; };
   const bind = () => {
     const all = () => slotsOn(st.day);
-    $app.querySelectorAll("[data-svc]").forEach((b) => b.onclick = () => { st.svc = services.find((s) => s.id === b.dataset.svc); st.slot = null; st.seats = 1; st.day = firstOpen(); draw(); });
+    $app.querySelectorAll("[data-svc]").forEach((b) => b.onclick = () => { st.svc = services.find((s) => s.id === b.dataset.svc); if (st.staff && !teamFor(team, st.svc).some((m) => m.id === st.staff)) st.staff = null; st.slot = null; st.seats = 1; st.day = firstOpen(); draw(); });
+    $app.querySelectorAll("[data-who]").forEach((b) => b.onclick = () => { st.staff = b.dataset.who || null; st.slot = null; if (!slotsOn(st.day).length) st.day = firstOpen(); draw(); });
     $app.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => { st.day = b.dataset.day; st.slot = null; st.wl = false; draw(); });
     $app.querySelectorAll("[data-part]").forEach((b) => b.onclick = () => { st.part = b.dataset.part; draw(); });
     $app.querySelectorAll("[data-slot]").forEach((b) => b.onclick = () => { track("pick"); const k = keepInputs(); st.slot = { start: new Date(+b.dataset.slot), left: (all().find((x) => +x.start === +b.dataset.slot) || {}).left || 1 }; st.seats = Math.min(st.seats, st.slot.left); draw(); restore(k); document.getElementById("details").scrollIntoView({ behavior: "smooth", block: "center" }); });
@@ -1107,7 +1187,7 @@ async function renderStorefront(handle) {
       if (isVisit(st.svc) && addr.length < 6) { sw.reset(); document.getElementById("addr").focus(); return toast(t("Add the address so {name} knows where to come.", { name: firstName(p.display_name) })); }
       c.classList.add("busy"); c.querySelector(".sw-label").textContent = t("Locking your slot…");
       try { const prepay = payPolicy(p) !== "venue" && st.svc.price > 0;
-        const res = prepay ? await api.hold(handle, st.svc.id, st.slot.start, name, phone, st.seats) : await api.book(handle, st.svc.id, st.slot.start, name, phone, st.seats);
+        const res = prepay ? await api.hold(handle, st.svc.id, st.slot.start, name, phone, st.seats, st.staff) : await api.book(handle, st.svc.id, st.slot.start, name, phone, st.seats, st.staff);
         saveContact(name, phone);
         if (addr) { saveAddr(handle, addr); await api.setPlace(res.booking_id, addr).catch(() => {}); }
         if (document.getElementById("optin") && document.getElementById("optin").checked) api.joinList(handle, name, phone, "booking").catch(() => {});
@@ -1312,7 +1392,7 @@ async function renderPass(id) {
     <article class="pass ${kind}">
       <div class="row between"><span class="pass-status">${esc(statusLabel)}</span><span class="small" style="opacity:.8" id="cd">${esc(countdown(start, end))}</span></div>
       <div class="pass-when">${esc(fmtDate(start, tz, { weekday:"long", day:"numeric", month:"short" }))}<br>${esc(fmtTime(start, tz))}</div>
-      <div class="pass-what"><b>${esc(svc.name)}</b> · ${svc.duration_min} min${(pass.seats || 1) > 1 ? ` · ${pass.seats} seats` : ""}<br><span style="opacity:.75">with ${esc(p.display_name)}${svc.mode === "online" ? " · Online" : visit ? " · " + t("comes to you") : p.location ? ` · ${esc(p.location)}` : ""}</span></div>
+      <div class="pass-what"><b>${esc(svc.name)}</b> · ${svc.duration_min} min${(pass.seats || 1) > 1 ? ` · ${pass.seats} seats` : ""}<br><span style="opacity:.75">${pass.staff_name ? `${t("with {name}", { name: esc(pass.staff_name) })} · ${esc(p.display_name)}` : `with ${esc(p.display_name)}`}${svc.mode === "online" ? " · Online" : visit ? " · " + t("comes to you") : p.location ? ` · ${esc(p.location)}` : ""}</span></div>
       ${pass.topic ? `<div class="pass-topic">📘 ${esc(pass.topic)}</div>` : ""}
       ${credits}
       <div class="pass-tear"></div>

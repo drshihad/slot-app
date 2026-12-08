@@ -920,3 +920,26 @@ textarea.input.addr{resize:vertical;min-height:64px;line-height:1.4}
 [dir=rtl] .phone-in .cc{border-right:1px solid var(--line);border-left:0;border-radius:0 var(--r-sm) var(--r-sm) 0}
 :root[data-theme=dark] .phone-in .cc{background:#173A30;color:#BFEBD9;border-color:#263630}
 .tk-nowa{display:block;margin-top:3px;color:var(--rose);font-weight:700;text-decoration:none}
+
+/* ---------- v17 Teams ---------- */
+.sdot{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;color:#fff;font-style:normal;font-weight:800;font-size:13px;flex:none;letter-spacing:.02em}
+.sdot.sm{width:22px;height:22px;font-size:9.5px}
+.sdot.any{background:var(--forest);font-size:15px}
+.who-row{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -18px;padding:2px 18px}
+.who-row::-webkit-scrollbar{display:none}
+.who{flex:none;display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 14px 8px 8px;border:1.5px solid var(--line);border-radius:999px;background:var(--card);text-align:start}
+.who b{display:block;font-size:14px;line-height:1.2}.who small{display:block;font-size:11.5px;color:var(--ink-3)}
+.who.on{border-color:var(--forest);box-shadow:0 0 0 3px var(--mint)}
+.tk-who{display:inline-flex;align-items:center;gap:5px;margin-top:3px;font-size:12px;font-weight:600;color:var(--ink-2)}
+.team-row{display:flex;align-items:center;gap:12px;width:100%;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card);text-align:start}
+.team-row b{display:block}.team-row small{display:block;color:var(--ink-3);font-size:12.5px}
+.team-row .grow{flex:1;min-width:0}
+.rolepill{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--grey-soft);color:var(--ink-2);text-transform:uppercase;letter-spacing:.04em}
+.rolepill.owner{background:var(--forest);color:#fff}.rolepill.manager{background:var(--amber-soft);color:#8A5A00}
+.who-filter{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
+.who-filter::-webkit-scrollbar{display:none}
+.who-filter button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:4px 12px 4px 5px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:600}
+.who-filter button.on{background:var(--forest);color:#fff;border-color:var(--forest)}
+.svc-chips{display:flex;flex-wrap:wrap;gap:6px}
+:root[data-theme=dark] .who.on{box-shadow:0 0 0 3px #173A30}
+:root[data-theme=dark] .rolepill.manager{background:#3A2D14;color:#FFCF85}

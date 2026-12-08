@@ -354,7 +354,13 @@ async function renderApp() {
   document.title = "Slot";
   const session = await api.session();
   if (!session) return renderLogin();
-  const me = await api.myProvider();
+  let me = await api.myProvider();
+  if (!me && !DEMO) { // invited team member? Link their email to the business and open its day.
+    const teams = await api.teamClaim().catch(() => []);
+    if (teams.length) { let pick = 0; try { pick = Math.max(0, teams.findIndex((x) => x.provider_id === localStorage.getItem("slot_team_pid"))); } catch {}
+      const m = teams[pick]; TEAM_CTX = { pid: m.provider_id, role: m.role, staffId: m.staff_id, name: m.name, all: teams };
+      me = await api.providerById(m.provider_id); }
+  }
   if (!me) return renderOnboarding();
   try { if (new URLSearchParams(location.search).get("connected") === "stripe") { history.replaceState({}, "", "/app");
     const r = await api.refreshStripe(); toast(r.status === "active" ? "Stripe connected ✓ Cards & Apple Pay are on" : "Stripe is checking your details — we'll switch payments on when they're done"); } } catch {}
@@ -495,7 +501,21 @@ function renderOnboarding() {
   let draft = null, text = "", step = 1, how = "", dir = 1, handleTouched = false;
   // The playbook: the chosen business template, its bricks (on/off) and its checklist.
   const PBK = window.SlotPlaybooks; let pb = null, bricks = {}, todos = {};
-  const choosePlaybook = (id) => { pb = PBK.byId(id); if (!pb) return; const o = pb.o;
+  // Who takes bookings: just the owner, or a team (each person gets their own calendar).
+  const TEAMY = /salon|barber|spa|dent|gp|clinic|physio|derma|nail|lash|brow|massage|gym|football|academy|swim|martial|tuition|school|vet|groom|car|studio/;
+  let crew = { on: false, names: ["", ""] };
+  const crewBlock = () => `<div class="onb-q">${t("Who takes bookings?")}</div>
+    <div class="seg"><button data-crew="0" class="${crew.on ? "" : "on"}">${t("Just me")}</button><button data-crew="1" class="${crew.on ? "on" : ""}">${t("Me + my team")}</button></div>
+    ${crew.on ? `<div class="stack" style="gap:8px;margin-top:8px">${crew.names.map((n, i) => `<div class="row"><input class="input" data-crewn="${i}" value="${esc(n)}" placeholder="${esc(t("Name, e.g. Sara"))}" maxlength="60">${crew.names.length > 1 ? `<button class="x" data-crewx="${i}" aria-label="Remove">✕</button>` : ""}</div>`).join("")}
+      <button class="link small" id="crewadd">＋ ${t("Add another person")}</button>
+      <p class="tiny faint">${t("Each person gets their own calendar, so two can be booked at the same time. Add services, hours and sign-ins later in Setup → Team.")}</p></div>` : ""}`;
+  const bindCrew = () => {
+    $app.querySelectorAll("[data-crew]").forEach((b) => b.onclick = () => { readInv(); crew.on = b.dataset.crew === "1"; draw(); });
+    $app.querySelectorAll("[data-crewn]").forEach((i) => i.oninput = () => { crew.names[+i.dataset.crewn] = i.value; });
+    $app.querySelectorAll("[data-crewx]").forEach((b) => b.onclick = () => { readInv(); crew.names.splice(+b.dataset.crewx, 1); draw(); });
+    const ca = document.getElementById("crewadd"); if (ca) ca.onclick = () => { readInv(); crew.names.push(""); draw(); };
+  };
+  const choosePlaybook = (id) => { pb = PBK.byId(id); if (!pb) return; const o = pb.o; crew.on = TEAMY.test(pb.id);
     prov.skin = pb.skin; prov.cutoff_hours = o.cut ?? 4; prov.travel_min = o.trv ?? (pb.svcs.includes("|home") ? 20 : 0);
     bricks = { reminders: true, cutoff: true, deposit: typeof o.dep === "number" && o.dep > 0, prepay: o.dep === "full", noshow: !!o.ns, buffer: !!o.buf, trial: !!o.trial,
       pack: pb.svcs.split(";").some((x) => +(x.split("|")[4] || 1) > 1), club: !!o.club, rebook: !!o.rebook, thanks: true, winback: !!o.rebook, birthday: !!o.club, gifts: !!o.gifts };
@@ -586,6 +606,7 @@ function renderOnboarding() {
           ${Rec ? `<button class="mic" id="mic" aria-label="Speak"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>` : ""}</div>
         <button class="btn block ghost" id="build">✨ Build my schedule</button>` : ""}
       ${draft ? invPreview() : ""}
+      ${draft ? crewBlock() : ""}
       ${pb ? playbookBricks() : ""}`, { disabled: !(draft && draft.services.length && draft.services.every((s) => s.name)) });
     $app.querySelectorAll("[data-how]").forEach((b) => b.onclick = () => { how = b.dataset.how;
       if (how === "tpl") { if (pb) draft = playbookDraft(); else { const p = window.SlotParser.parseSchedule(EXAMPLES[prov.skin] || EXAMPLES.salon, { currency: prov.currency }); draft = parsedToDraft(p, { ...prov, display_name: prov.display_name || "x" }); } }
@@ -604,7 +625,7 @@ function renderOnboarding() {
       const before = tx.value ? tx.value.trim() + " " : ""; mic.classList.add("live");
       r.onresult = (e) => { tx.value = before + Array.from(e.results).map((x) => x[0].transcript).join(" "); text = tx.value; };
       r.onend = () => mic.classList.remove("live"); r.onerror = () => { mic.classList.remove("live"); toast("Couldn't hear that — try typing."); }; try { r.start(); } catch { mic.classList.remove("live"); } };
-    bindInv(); bindBricks();
+    bindInv(); bindBricks(); bindCrew();
     document.getElementById("bk").onclick = () => { readInv(); go(1); };
     document.getElementById("next").onclick = () => { readInv(); if (!draft.services.every((s) => s.name.trim() && s.duration_min >= 5 && s.price >= 0)) return toast("Give each service a name, minutes and a price.");
       if (!draft.hours.length) return toast("Pick at least one working day."); go(3); };
@@ -771,6 +792,7 @@ function renderOnboarding() {
         upi_id: prov.upi_id || null, handle: DEMO ? "demo" : prov.handle };
       try {
         await api.saveSetup({ provider: p, services: draft.services, hours: draft.hours });
+        if (crew.on) for (const n of crew.names.map((x) => x.trim()).filter(Boolean)) await api.saveStaff({ name: n.slice(0, 60), role: "staff", bookable: true, service_ids: null, hours: [] }).catch(() => {});
         await api.savePaymentAccounts(Object.entries(accounts).map(([gateway, a]) => ({ gateway, details: a.details || {}, is_primary: gateway === prov.gateway })));
         if (accounts.stripe && accounts.stripe.connectAfterSave) {
           const r = await api.connectStripe(`${origin}/app`).catch((err) => ({ mode: "error", err }));
@@ -853,6 +875,7 @@ async function renderSetup(existing, isNew, seed, onDone) {
         <label class="f"><span>Google Maps link (optional)</span><input class="input" id="maps" value="${esc(prov.maps_url || "")}" placeholder="https://maps.app.goo.gl/…"></label>
         <label class="f"><span>Google review link (sent after sessions)</span><input class="input" id="rev" value="${esc(prov.review_url || "")}" placeholder="https://g.page/r/…/review"></label>
       </section>
+      ${!isNew ? `<button class="team-row" id="openteam"><i class="sdot any">👥</i><div class="grow"><b>${t("Team & rooms")}</b><small>${t("People who take bookings, their roles and hours · rooms and chairs")}</small></div><span>›</span></button>` : ""}
       <section class="card stack">
         <div class="row between"><h3>What you sell</h3><button class="btn sm ghost" id="addsvc">+ Add</button></div>
         <p class="tiny faint">Set "Sessions" above 1 to sell a package. Clients pay once; each booking uses a credit.</p>
@@ -925,6 +948,7 @@ async function renderSetup(existing, isNew, seed, onDone) {
     target.querySelectorAll("[data-h]").forEach((inp) => { hours[+inp.dataset.h][inp.dataset.hk] = inp.dataset.hk === "svc" ? (inp.value || null) : inp.value; });
   };
   const bind = () => {
+    const ot = document.getElementById("openteam"); if (ot) ot.onclick = () => { const m = sheet(`<div id="tpw"><div class="empty">Loading…</div></div>`); teamPanel(m.el.querySelector("#tpw"), prov).catch((e) => toast(errMsg(e))); };
     const dn = document.getElementById("dn"), hd = document.getElementById("hd");
     dn.oninput = () => { if (!handleTouched && !DEMO) hd.value = slugify(dn.value); }; hd.oninput = () => { handleTouched = true; };
     document.getElementById("addsvc").onclick = () => { read(); services.push({ key:"n" + nk++, name:"", duration_min:60, price:0, sessions:1, mode:"venue", meet_url:"", kind:"appointment", capacity:1, lastminute_pct:0, lastminute_hours:3 }); draw(); };
@@ -971,15 +995,125 @@ async function renderSetup(existing, isNew, seed, onDone) {
   draw();
 }
 
+// ================= Team & rooms: people who take bookings, their roles, services, hours; rooms and chairs =================
+const ROLE_LABEL = { owner: "Owner", manager: "Manager", staff: "Team" };
+const hoursText = (hrs) => { if (!hrs || !hrs.length) return "Business hours";
+  const byTime = {}; hrs.forEach((h) => { const k = `${h.start_time.slice(0, 5)}–${h.end_time.slice(0, 5)}`; (byTime[k] = byTime[k] || []).push(h.weekday); });
+  return Object.entries(byTime).map(([k, d]) => `${[1, 2, 3, 4, 5, 6, 0].filter((x) => d.includes(x)).map((x) => WEEKDAYS[x]).join(" ")} ${k}`).join(" · "); };
+async function teamPanel(container, me, onChange) {
+  const skin = skinFor(me), role = myRole();
+  const svcs = (await api.allServices()).filter((x) => x.active !== false).sort((a, z) => (a.sort || 0) - (z.sort || 0));
+  let team = await api.staffAll(), rooms = await api.rooms().catch(() => []);
+  const svcText = (ids) => !ids || !ids.length ? "All services" : ids.length === 1 ? ((svcs.find((x) => x.id === ids[0]) || {}).name || "1 service") : `${ids.length} services`;
+  const reload = async () => { team = await api.staffAll(); rooms = await api.rooms().catch(() => []); onChange && await onChange(); window.dispatchEvent(new Event("slot:team")); draw(); };
+  const draw = () => {
+    container.innerHTML = `<div class="stack">
+      <section class="card stack">
+        <div class="row between"><h3>👥 ${t("Your team")}</h3><span class="pill">${Math.max(1, team.length)}</span></div>
+        <p class="small muted">${t("Each person gets their own calendar. Clients pick someone or take \"Any available\" — nobody is ever double-booked.")}</p>
+        ${team.length ? team.map((m, i) => `<button class="team-row" data-m="${m.id}">${staffDot(m, i)}<div class="grow"><b>${esc(m.name)}${m.title ? ` <span class="faint" style="font-weight:500">· ${esc(m.title)}</span>` : ""}</b>
+            <small>${m.bookable === false ? "Doesn't take bookings" : esc(svcText(m.service_ids)) + " · " + esc(hoursText(m.hours))}</small>
+            ${m.role !== "owner" ? `<small>${m.user_id ? "✓ Signed in" : m.email ? "✉ Invited · " + esc(m.email) : "No sign-in yet"}</small>` : ""}</div>
+            <span class="rolepill ${m.role}">${t(ROLE_LABEL[m.role])}</span></button>`).join("")
+          : `<div class="team-row"><i class="sdot any">✦</i><div class="grow"><b>${t("Just you for now")}</b><small>${t("Add the people who see clients — stylists, therapists, doctors, coaches.")}</small></div></div>`}
+        <button class="btn block" id="tadd">＋ ${t("Add a person")}</button>
+      </section>
+      <section class="card stack">
+        <div class="row between"><h3>🚪 ${t("Rooms & equipment")}</h3><span class="pill grey">${t("Optional")}</span></div>
+        <p class="small muted">${t("Treatment rooms, dental chairs, pitches. A service that needs one only books when one is free.")}</p>
+        ${rooms.map((r) => `<button class="team-row" data-r="${r.id}"><i class="sdot any" style="background:var(--ink-3)">▣</i><div class="grow"><b>${esc(r.name)}</b><small>${r.service_ids && r.service_ids.length ? esc(r.service_ids.map((id) => (svcs.find((x) => x.id === id) || {}).name).filter(Boolean).join(", ")) : "Not used by any service yet"}</small></div><span>›</span></button>`).join("")}
+        <button class="btn block ghost" id="radd">＋ ${t("Add a room or chair")}</button>
+      </section>
+    </div>`;
+    container.querySelector("#tadd").onclick = () => person({ name: "", role: "staff", bookable: true, service_ids: null, hours: [] });
+    container.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => person({ ...team.find((m) => m.id === b.dataset.m) }));
+    container.querySelector("#radd").onclick = () => room({ name: "", service_ids: [] });
+    container.querySelectorAll("[data-r]").forEach((b) => b.onclick = () => room({ ...rooms.find((r) => r.id === b.dataset.r) }));
+  };
+  const svcPicker = (ids, attr) => `<div class="svc-chips"><button type="button" class="chipb ${!ids || !ids.length ? "on" : ""}" data-${attr}="all">${attr === "rs" ? "None" : "All services"}</button>${svcs.map((x) => `<button type="button" class="chipb ${ids && ids.includes(x.id) ? "on" : ""}" data-${attr}="${x.id}">${esc(x.name)}</button>`).join("")}</div>`;
+  const toggleId = (ids, v) => v === "all" ? null : (() => { const set = new Set(ids || []); set.has(v) ? set.delete(v) : set.add(v); return set.size ? [...set] : null; })();
+  function person(m) {
+    const isOwnerRow = m.role === "owner", canRole = role === "owner" && !isOwnerRow;
+    const own = { on: !!(m.hours && m.hours.length), days: [...new Set((m.hours || []).map((h) => h.weekday))], from: (m.hours && m.hours[0] || {}).start_time || "09:00", until: (m.hours && m.hours[0] || {}).end_time || "17:00" };
+    if (!own.days.length) own.days = [1, 2, 3, 4, 5];
+    const sh = sheet("");
+    const paint = () => { sh.el.querySelector(".stack").innerHTML = `<h3>${m.id ? esc(m.name) : t("Add a person")}</h3>
+      <label class="f"><span>${t("Name")}</span><input class="input" id="pn" value="${esc(m.name)}" placeholder="e.g. Sara Ahmed" maxlength="60"></label>
+      <label class="f"><span>${t("Title (optional)")}</span><input class="input" id="pt" value="${esc(m.title || "")}" placeholder="e.g. Senior stylist · Dentist · U12 coach" maxlength="60"></label>
+      ${canRole ? `<div><span class="small" style="font-weight:600">${t("Role")}</span><div class="seg" style="margin-top:6px"><button data-role="staff" class="${m.role === "staff" ? "on" : ""}">${t("Team member")}</button><button data-role="manager" class="${m.role === "manager" ? "on" : ""}">${t("Manager")}</button></div>
+        <p class="tiny faint" style="margin-top:6px">${m.role === "manager" ? t("Managers run the day: everyone's bookings, clients, campaigns and the team's hours. Prices, payments and WhatsApp stay with you.") : t("Team members see and work their own day: their bookings, check-ins, done & paid.")}</p></div>` : ""}
+      <label class="row small" style="gap:8px"><input type="checkbox" id="pb" ${m.bookable !== false ? "checked" : ""}> ${t("Takes bookings")}</label>
+      ${m.bookable !== false ? `<div><span class="small" style="font-weight:600">${t("Services they do")}</span><div style="margin-top:6px">${svcPicker(m.service_ids, "ps")}</div></div>
+      <div><span class="small" style="font-weight:600">${t("Working hours")}</span><div class="seg" style="margin-top:6px"><button data-own="0" class="${own.on ? "" : "on"}">${t("Business hours")}</button><button data-own="1" class="${own.on ? "on" : ""}">${t("Their own")}</button></div>
+        ${own.on ? `<div class="chips daychips" style="margin-top:8px">${[1, 2, 3, 4, 5, 6, 0].map((wd) => `<button type="button" class="chipb ${own.days.includes(wd) ? "on" : ""}" data-pd="${wd}">${WEEKDAYS[wd]}</button>`).join("")}</div>
+        <div class="grid2" style="margin-top:8px"><label class="f"><span>${t("From")}</span><input class="input" id="pf" type="time" value="${own.from.slice(0, 5)}"></label><label class="f"><span>${t("Until")}</span><input class="input" id="pu" type="time" value="${own.until.slice(0, 5)}"></label></div>` : ""}</div>` : ""}
+      ${!isOwnerRow && !DEMO ? `<label class="f"><span>${t("Email to sign in (optional)")}</span><input class="input" id="pe" type="email" autocomplete="off" value="${esc(m.email || "")}" placeholder="sara@example.com" ${m.user_id ? "disabled" : ""}></label>
+        <p class="tiny faint" style="margin-top:-4px">${m.user_id ? t("✓ They've signed in.") : t("They sign in at Slot with this email — no password — and see their day.")}</p>` : ""}
+      <button class="btn block amber" id="psave">${m.id ? t("Save") : t("Add to team")}</button>
+      ${m.id && !isOwnerRow ? `<button class="btn block ghost danger" id="pdel">${t("Remove from team")}</button>` : ""}`;
+      const keep = () => { m.name = sh.el.querySelector("#pn").value; m.title = sh.el.querySelector("#pt").value; const e = sh.el.querySelector("#pe"); if (e && !e.disabled) m.email = e.value;
+        const f = sh.el.querySelector("#pf"), u = sh.el.querySelector("#pu"); if (f) own.from = f.value; if (u) own.until = u.value; };
+      sh.el.querySelectorAll("[data-role]").forEach((b) => b.onclick = () => { keep(); m.role = b.dataset.role; paint(); });
+      sh.el.querySelector("#pb").onchange = (e) => { keep(); m.bookable = e.target.checked; paint(); };
+      sh.el.querySelectorAll("[data-ps]").forEach((b) => b.onclick = () => { keep(); m.service_ids = toggleId(m.service_ids, b.dataset.ps); paint(); });
+      sh.el.querySelectorAll("[data-own]").forEach((b) => b.onclick = () => { keep(); own.on = b.dataset.own === "1"; paint(); });
+      sh.el.querySelectorAll("[data-pd]").forEach((b) => b.onclick = () => { keep(); const d = +b.dataset.pd; own.days = own.days.includes(d) ? own.days.filter((x) => x !== d) : [...own.days, d]; paint(); });
+      sh.el.querySelector("#psave").onclick = async (e) => { keep();
+        if (m.name.trim().length < 1) return toast(t("Add their name."));
+        if (own.on && (!own.days.length || hhmmToMin(own.until) <= hhmmToMin(own.from))) return toast(t("Pick their days and an end time after the start."));
+        const email = (m.email || "").trim(); if (email && !/^\S+@\S+\.\S+$/.test(email)) return toast(t("That email doesn't look right."));
+        e.currentTarget.disabled = true;
+        try {
+          const saved = await api.saveStaff({ id: m.id, name: m.name.trim(), title: (m.title || "").trim() || null, role: m.role, bookable: m.bookable !== false, service_ids: m.service_ids && m.service_ids.length ? m.service_ids : null,
+            email: isOwnerRow ? m.email : email || null, hours: m.bookable !== false && own.on ? own.days.map((wd) => ({ weekday: wd, start_time: own.from, end_time: own.until })) : [] });
+          sh.close(); await reload(); toast(m.id ? t("Saved ✓") : t("{name} added ✓", { name: firstName(m.name) }));
+          if (!m.id && email && !DEMO) invite(saved || m, email);
+        } catch (err) { e.currentTarget.disabled = false; toast(errMsg(err)); } };
+      const del = sh.el.querySelector("#pdel"); if (del) del.onclick = async () => { if (!del.dataset.armed) { del.dataset.armed = "1"; del.textContent = t("Tap again — their past bookings stay"); return; }
+        try { await api.removeStaff(m.id); sh.close(); await reload(); toast(t("Removed from team")); } catch (err) { toast(errMsg(err)); } };
+    };
+    paint();
+  }
+  function invite(m, email) {
+    const msg = `Hi ${firstName(m.name)}! You're on the ${me.display_name} team on Slot. Open ${origin}/app and sign in with ${email} — no password — to see your bookings.`;
+    sheet(`<h3>${esc(t("Let {name} know", { name: firstName(m.name) }))}</h3><p class="small muted">${t("Send them this — they sign in with their email, no password.")}</p>
+      <div class="card small" style="white-space:pre-wrap">${esc(msg)}</div>
+      <a class="btn block wa" target="_blank" rel="noopener" href="${waShare(msg)}">${t("Send on WhatsApp")}</a>`);
+  }
+  function room(r) {
+    const sh = sheet("");
+    const paint = () => { sh.el.querySelector(".stack").innerHTML = `<h3>${r.id ? esc(r.name) : t("Add a room or chair")}</h3>
+      <label class="f"><span>${t("Name")}</span><input class="input" id="rn" value="${esc(r.name)}" placeholder="e.g. Room 1 · Chair 2 · Pitch A" maxlength="60"></label>
+      <div><span class="small" style="font-weight:600">${t("Services that need it")}</span><div style="margin-top:6px">${svcPicker(r.service_ids, "rs")}</div>
+        <p class="tiny faint" style="margin-top:6px">${t("E.g. tick \"Massage\" on every treatment room: two massages can never land in one room.")}</p></div>
+      <button class="btn block amber" id="rsave">${t("Save")}</button>
+      ${r.id ? `<button class="btn block ghost danger" id="rdel">${t("Remove")}</button>` : ""}`;
+      sh.el.querySelectorAll("[data-rs]").forEach((b) => b.onclick = () => { r.name = sh.el.querySelector("#rn").value; r.service_ids = toggleId(r.service_ids, b.dataset.rs) || []; paint(); });
+      sh.el.querySelector("#rsave").onclick = async () => { r.name = sh.el.querySelector("#rn").value.trim(); if (!r.name) return toast(t("Give it a name."));
+        try { await api.saveRoom({ id: r.id, name: r.name, service_ids: r.service_ids || [] }); sh.close(); await reload(); toast(t("Saved ✓")); } catch (err) { toast(errMsg(err)); } };
+      const del = sh.el.querySelector("#rdel"); if (del) del.onclick = async () => { try { await api.removeRoom(r.id); sh.close(); await reload(); } catch (err) { toast(errMsg(err)); } };
+    };
+    paint();
+  }
+  draw();
+}
+
 // ================= provider command center =================
 async function renderDashboard(me) {
   const tz = me.timezone, skin = skinFor(me), link = refLink(me.handle, "wa"), plainLink = linkFor(me.handle);
-  const st = { tab: "today", day: todayIn(tz), open: null };
+  const ROLE = myRole();
+  const st = { tab: "today", day: todayIn(tz), open: null, who: ROLE === "staff" ? TEAM_CTX.staffId : null };
   const curSym = (money(0, me.currency).replace(/[\d.,\s\u00a0]/g, "") || "$").slice(0, 3);
   const TRANSFER = me.currency === "INR" ? "UPI" : "Transfer";
   const PAY = [["cash", "💵", "Cash"], ["card", "💳", "Card"], ["transfer", "📲", TRANSFER], ["online", "🔗", "Online"]];
   const payLabel = (m) => (PAY.find((x) => x[0] === m) || [0, "✓", "Paid"]);
-  let allSvcs = await api.allServices(), hours = await api.hours(me.id);
+  let allSvcs = await api.allServices(), hours = await api.hours(me.id), team = await api.staffAll().catch(() => []);
+  const crew = () => team.filter((m) => m.bookable !== false);
+  const hasTeam = () => crew().length > 1;
+  const whoOf = (b) => team.find((m) => m.id === b.staff_id);
+  const mine = (b) => !st.who || b.staff_id === st.who || (!b.staff_id && b.is_block);
+  const onTeam = async () => { team = await api.staffAll().catch(() => team); };
+  window.addEventListener("slot:team", onTeam); cleanups.push(() => window.removeEventListener("slot:team", onTeam));
   const svcMap = () => Object.fromEntries(allSvcs.map((s) => [s.id, s]));
   const activeSvcs = () => allSvcs.filter((s) => s.active !== false).sort((a, b) => (a.sort || 0) - (b.sort || 0));
   if (!HASH && location.pathname !== "/app") history.replaceState({}, "", "/app");
@@ -988,7 +1122,8 @@ async function renderDashboard(me) {
     ${topbar(`<span class="row" style="gap:8px"><button class="themebtn" id="theme" aria-label="Light or dark">${{ auto: "◐", dark: "☾", light: "☀" }[themeMode()]}</button><button class="btn sm ghost" id="out">${DEMO ? "Reset demo" : "Sign out"}</button></span>`)}
     ${langPicker()}
     ${DEMO ? `<div style="margin-bottom:14px">${demoBanner()}</div>` : ""}
-    <div class="tabs"><button data-tab="today">${t("Today")}</button><button data-tab="upcoming">${t("Upcoming")}</button><button data-tab="clients">${esc(t(skin.clients))}</button><button data-tab="setup">${t("Setup")}</button></div>
+    <div class="tabs"><button data-tab="today">${t("Today")}</button><button data-tab="upcoming">${t("Upcoming")}</button>${ROLE !== "staff" ? `<button data-tab="clients">${esc(t(skin.clients))}</button>` : ""}${ROLE === "owner" ? `<button data-tab="setup">${t("Setup")}</button>` : ROLE === "manager" ? `<button data-tab="team">${t("Team")}</button>` : ""}</div>
+    ${TEAM_CTX ? `<p class="tiny faint" style="text-align:center;margin:-6px 0 10px">${esc(t("Signed in as {name} · {role}", { name: TEAM_CTX.name, role: TEAM_CTX.role === "manager" ? t("Manager") : t("Team member") }))}${TEAM_CTX.all && TEAM_CTX.all.length > 1 ? ` · <button class="link tiny" id="swbiz">${t("Switch business")}</button>` : ""}</p>` : ""}
     <div id="panel"></div>
   </div>
   <nav class="dock" aria-label="Quick actions">
@@ -996,15 +1131,18 @@ async function renderDashboard(me) {
     <button data-dock="share"><i>↗</i>${t("Share")}</button>
     <button data-dock="plus" class="plus" aria-label="Add or act"><i>＋</i></button>
     <button data-dock="cash"><i>${esc(curSym.length === 1 ? curSym : "¤")}</i>${t("Cash-up")}</button>
-    <button data-dock="clients"><i>☺</i>${esc(t(skin.clients))}</button>
+    ${ROLE !== "staff" ? `<button data-dock="clients"><i>☺</i>${esc(t(skin.clients))}</button>` : `<button data-dock="upcoming"><i>☰</i>${t("Upcoming")}</button>`}
   </nav>`;
   document.getElementById("theme").onclick = (e) => { const m = cycleTheme(); e.currentTarget.textContent = { auto: "◐", dark: "☾", light: "☀" }[m]; toast({ auto: "Theme follows your phone", dark: "Dark mode", light: "Light mode" }[m]); };
   document.getElementById("out").onclick = async () => { await api.signOut(); DEMO ? (toast("Demo reset"), renderApp()) : go("/"); };
   $app.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { st.tab = b.dataset.tab; draw(); });
+  const swb = document.getElementById("swbiz"); if (swb) swb.onclick = () => { const m = sheet(`<h3>Switch business</h3>${TEAM_CTX.all.map((x) => `<button class="team-row" data-pid="${x.provider_id}"><div class="grow"><b>${esc(x.business)}</b><small>${esc(x.role === "manager" ? "Manager" : "Team member")}</small></div>${x.provider_id === TEAM_CTX.pid ? "✓" : "›"}</button>`).join("")}`);
+    m.el.querySelectorAll("[data-pid]").forEach((b) => b.onclick = () => { try { localStorage.setItem("slot_team_pid", b.dataset.pid); } catch {} TEAM_CTX = null; m.close(); renderApp(); }); };
   $app.querySelectorAll("[data-dock]").forEach((b) => b.onclick = () => {
     const k = b.dataset.dock;
     if (k === "today") { st.tab = "today"; st.day = todayIn(tz); draw(); scrollTo({ top: 0, behavior: "smooth" }); }
     if (k === "clients") { st.tab = "clients"; draw(); scrollTo({ top: 0, behavior: "smooth" }); }
+    if (k === "upcoming") { st.tab = "upcoming"; draw(); scrollTo({ top: 0, behavior: "smooth" }); }
     if (k === "share") shareSheet();
     if (k === "cash") cashUp();
     if (k === "plus") plusSheet();
@@ -1020,6 +1158,12 @@ async function renderDashboard(me) {
 
   const busyAll = async (from, to) => (await api.bookings(from, to)).filter((b) => b.status !== "cancelled");
   // Open inventory for a day, grouped into runs, using the shortest service allowed in each block.
+  // Everyone / one person: the agenda, gaps and blocks follow the person picked.
+  function whoFilter() {
+    if (!hasTeam() || ROLE === "staff") return "";
+    return `<div class="who-filter"><button class="${st.who ? "" : "on"}" data-wf=""><i class="sdot sm any">✦</i>Everyone</button>${crew().map((m) => `<button class="${st.who === m.id ? "on" : ""}" data-wf="${m.id}">${staffDot(m, team.indexOf(m)).replace('class="sdot"', 'class="sdot sm"')}${esc(firstName(m.name))}</button>`).join("")}</div>`;
+  }
+  function bindWho(root) { root.querySelectorAll("[data-wf]").forEach((b) => b.onclick = () => { st.who = b.dataset.wf || null; draw(); }); }
   function openRuns(key, bookings) {
     const svcs = activeSvcs(); if (!svcs.length) return [];
     const slots = [];
@@ -1028,7 +1172,7 @@ async function renderDashboard(me) {
     for (const h of hours.filter((x) => x.weekday === wd)) {
       const cands = svcs.filter((s) => !h.service_id || s.id === h.service_id); if (!cands.length) continue;
       const svc = cands.reduce((a, b) => (a.duration_min <= b.duration_min ? a : b));
-      computeSlots({ key, hours: [h].map((x) => ({ ...x, service_id: null })), service: svc, busy: bookings, tz, buffer: me.buffer_min })
+      computeSlots({ key, hours: [h].map((x) => ({ ...x, service_id: null })), service: svc, busy: bookings, tz, buffer: me.buffer_min, travel: me.travel_min || 0, team: crew(), staffId: st.who })
         .forEach((s) => { if (!seen.has(+s.start)) { seen.add(+s.start); slots.push({ ...s, svc }); } });
     }
     slots.sort((a, b) => a.start - b.start);
@@ -1051,7 +1195,7 @@ async function renderDashboard(me) {
       <div class="tk ${k}" data-tk="${b.id}">
         <div class="tk-time"><b>${esc(fmtTime(b.starts_at, tz))}</b><span>${dur}m</span></div>
         <div class="tk-body">
-          <div class="row between" style="align-items:flex-start;gap:8px"><div style="min-width:0"><b class="nm">${esc(b.client_name)}</b><div class="small tk-svc"><span class="ch" title="Booked via ${esc(CHANNELS[b.channel] || "Web")}">${CH_ICON[b.channel] || "🌐"}</span> ${esc(s.name)}${(b.seats || 1) > 1 ? ` · ${b.seats} seats` : ""}${isVisit(s) ? " · 🚗" : ""}</div>${b.topic ? `<div class="tiny tk-topic">📘 ${esc(b.topic)}</div>` : ""}${b.wa_unreachable ? `<a class="tiny tk-nowa" href="tel:+${esc(digits(b.client_phone))}">⚠️ Not on WhatsApp — tap to call</a>` : ""}</div><span class="tk-chip">${esc(chip(b))}</span></div>
+          <div class="row between" style="align-items:flex-start;gap:8px"><div style="min-width:0"><b class="nm">${esc(b.client_name)}</b><div class="small tk-svc"><span class="ch" title="Booked via ${esc(CHANNELS[b.channel] || "Web")}">${CH_ICON[b.channel] || "🌐"}</span> ${esc(s.name)}${(b.seats || 1) > 1 ? ` · ${b.seats} seats` : ""}${isVisit(s) ? " · 🚗" : ""}</div>${hasTeam() && !st.who && whoOf(b) ? `<span class="tk-who">${staffDot(whoOf(b), team.indexOf(whoOf(b))).replace('class="sdot"', 'class="sdot sm"')}${esc(whoOf(b).name)}</span>` : ""}${b.topic ? `<div class="tiny tk-topic">📘 ${esc(b.topic)}</div>` : ""}${b.wa_unreachable ? `<a class="tiny tk-nowa" href="tel:+${esc(digits(b.client_phone))}">⚠️ Not on WhatsApp — tap to call</a>` : ""}</div><span class="tk-chip">${esc(chip(b))}</span></div>
           <div class="tk-acts" id="acts-${b.id}" ${st.open === b.id ? "" : "hidden"}>${actionsFor(b, s)}</div>
         </div>
       </div></div>`;
@@ -1150,7 +1294,7 @@ async function renderDashboard(me) {
       if (kind === "move") {
         const svc = svcMap()[b.service_id];
         const busy = await busyAll(new Date(), new Date(Date.now() + 22 * 86400000));
-        const t = await pickSlot({ p: me, service: svc, hours, busy, excludeRange: [b.starts_at, b.ends_at], title: `Move ${firstName(b.client_name)}'s ${skin.session.toLowerCase()}` });
+        const t = await pickSlot({ p: me, service: svc, hours, busy, excludeRange: [b.starts_at, b.ends_at], title: `Move ${firstName(b.client_name)}'s ${skin.session.toLowerCase()}`, team: hasTeam() ? crew() : null, staffId: hasTeam() ? b.staff_id : null });
         if (!t) return;
         const end = new Date(+t + svc.duration_min * 60000);
         await api.updateBooking(id, { starts_at: t.toISOString(), ends_at: end.toISOString() });
@@ -1223,6 +1367,7 @@ async function renderDashboard(me) {
       <label class="f"><span>${esc(skin.client)} name</span><input class="input" id="wn" autocomplete="off" placeholder="Name" value="${esc(prefill && prefill.name || "")}"></label>
       <label class="f"><span>WhatsApp number (optional)</span><input class="input" id="wp" type="tel" inputmode="tel" placeholder="+971…" value="${esc(prefill && prefill.phone ? "+" + prefill.phone : "")}"></label>
       <label class="f"><span>Service</span><select class="input" id="ws">${svcs.map((x) => `<option value="${x.id}" ${prefill && prefill.svc && prefill.svc.id === x.id ? "selected" : ""}>${esc(x.name)} · ${x.duration_min}m · ${x.price ? money(x.price, me.currency) : "Free"}</option>`).join("")}</select></label>
+      ${hasTeam() && ROLE !== "staff" ? `<label class="f"><span>With</span><select class="input" id="wwho"><option value="">Whoever is free</option>${crew().map((m) => `<option value="${m.id}" ${(prefill && prefill.staff ? prefill.staff === m.id : st.who === m.id) ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label>` : ""}
       <div class="grid2"><label class="f"><span>Day</span><input class="input" id="wd" type="date" value="${prefill ? prefill.key : today}"></label>
         <label class="f"><span>Start</span><input class="input" id="wt" type="time" value="${prefill ? minToHHMM(prefill.mins) : minToHHMM(Math.min(nowMins, 1435))}"></label></div>
       <label class="row small" style="gap:8px"><input type="checkbox" id="wpaid" ${prefill && prefill.name ? "" : "checked"}> Paid already (cash on the spot)</label>
@@ -1236,7 +1381,13 @@ async function renderDashboard(me) {
       e.currentTarget.disabled = true;
       try {
         const amount = svc.sessions > 1 ? Math.round(svc.price / svc.sessions) : svc.price;
-        const b = await api.addBooking({ service_id: svc.id, channel: "walkin", client_name: name, client_phone: phone, starts_at: start.toISOString(), ends_at: end.toISOString(), amount, paid: s.el.querySelector("#wpaid").checked, pay_method: s.el.querySelector("#wpaid").checked && amount ? "cash" : null });
+        let staff_id = ROLE === "staff" ? TEAM_CTX.staffId : (s.el.querySelector("#wwho") || {}).value || null;
+        if (!staff_id && hasTeam()) { const busy = (await api.bookings(...dayBoundsUtc(key, tz))).filter((x) => !["cancelled", "released"].includes(x.status));
+          const hit = computeSlots({ key, hours: [{ weekday: weekdayOf(key), start_time: "00:00", end_time: "23:59", service_id: null }], service: svc, busy, tz, buffer: me.buffer_min, team: crew() }).find((x) => x.mins === mins);
+          staff_id = hit && hit.staff && hit.staff[0] || (teamFor(crew(), svc)[0] || {}).id || null;
+          if (!hit) toast("Everyone is busy then — added to " + ((team.find((m) => m.id === staff_id) || {}).name || "the team") + "'s day. Check for overlaps."); }
+        else if (crew().length === 1) staff_id = crew()[0].id;
+        const b = await api.addBooking({ staff_id, service_id: svc.id, channel: "walkin", client_name: name, client_phone: phone, starts_at: start.toISOString(), ends_at: end.toISOString(), amount, paid: s.el.querySelector("#wpaid").checked, pay_method: s.el.querySelector("#wpaid").checked && amount ? "cash" : null });
         s.close(); st.day = key; st.tab = "today"; await draw();
         if (phone.length >= 8) {
           const t = sheet(`<h3>Added ${esc(firstName(name))} ✓</h3><p class="small muted">Send their Slot Pass so your records and theirs stay in sync.</p>
@@ -1362,7 +1513,7 @@ async function renderDashboard(me) {
     const svc = activeSvcs().find((x) => (x.capacity || 1) === 1) || activeSvcs()[0]; if (!svc) return toast("Add a service in Setup first.");
     const nowMins = Math.ceil(minsOfDay(new Date(), tz) / 15) * 15;
     const st2 = { why: "Lunch", mins: 60 };
-    const s = sheet(`<h3>Block time</h3><p class="small muted">Nobody can book over it, on any channel.</p>
+    const s = sheet(`<h3>Block time${st.who && whoOf({ staff_id: st.who }) ? ` · ${esc(whoOf({ staff_id: st.who }).name)}` : ""}</h3><p class="small muted">${st.who ? "Nobody can book this person then, on any channel." : hasTeam() ? "Closes the whole business for everyone. To block one person, pick them at the top of Today first." : "Nobody can book over it, on any channel."}</p>
       <div class="chips" id="why">${["Lunch", "Break", "Prayer", "Personal", "Training"].map((w) => `<button class="chipb ${w === st2.why ? "on" : ""}" data-w="${w}">${w}</button>`).join("")}</div>
       <div class="grid2"><label class="f"><span>Day</span><input class="input" id="bd" type="date" value="${st.day}"></label>
         <label class="f"><span>From</span><input class="input" id="bt" type="time" value="${minToHHMM(Math.min(nowMins, 1380))}"></label></div>
@@ -1373,7 +1524,7 @@ async function renderDashboard(me) {
     s.el.querySelector("#bsave").onclick = async (e) => {
       const key = s.el.querySelector("#bd").value, start = keyToUtc(key, hhmmToMin(s.el.querySelector("#bt").value), tz), end = new Date(+start + st2.mins * 60000);
       e.currentTarget.disabled = true;
-      try { await api.addBooking({ service_id: svc.id, channel: "other", client_name: st2.why, client_phone: "", starts_at: start.toISOString(), ends_at: end.toISOString(), amount: 0, paid: true, is_block: true }); }
+      try { await api.addBooking({ service_id: svc.id, channel: "other", client_name: st2.why, client_phone: "", starts_at: start.toISOString(), ends_at: end.toISOString(), amount: 0, paid: true, is_block: true, staff_id: st.who || null }); }
       catch (err) { e.currentTarget.disabled = false; return toast(/slot_taken|class_full|23P01|overlap|exclu/i.test(String(err && (err.code || err.message) || err)) ? "Someone is already booked in that time. Pick another time, or move them first." : errMsg(err)); }
       s.close(); st.day = key; st.tab = "today"; await draw(); toast(`${st2.why} blocked · ${fmtTime(start, tz)}–${fmtTime(end, tz)}`);
     };
@@ -2139,7 +2290,7 @@ async function renderDashboard(me) {
 
     if (st.tab === "today") {
       const [from, to] = dayBoundsUtc(st.day, tz);
-      const list = await api.bookings(from, to);
+      const all = await api.bookings(from, to), list = all.filter(mine);
       const blocks = list.filter((b) => b.is_block && b.status !== "cancelled");
       const live = list.filter((b) => !b.is_block && !["cancelled"].includes(b.status));
       const cleared = live.reduce((a, b) => a + (b.paid ? Number(b.amount) : Number(b.prepaid) || 0), 0);
@@ -2150,7 +2301,7 @@ async function renderDashboard(me) {
         .reduce((acc, [a, z]) => { const l = acc[acc.length - 1]; if (l && a <= l[1]) l[1] = Math.max(l[1], z); else acc.push([a, z]); return acc; }, [])
         .reduce((a, [x, y]) => a + (y - x) / 60000, 0);
       const fill = avail ? Math.min(100, Math.round(booked / avail * 100)) : 0;
-      const runs = openRuns(st.day, [...live, ...blocks]);
+      const runs = openRuns(st.day, all.filter((b) => !b.is_block ? !["cancelled"].includes(b.status) : b.status !== "cancelled"));
       const openCount = runs.reduce((a, r) => a + r.slots.length, 0);
       const isToday = st.day === todayIn(tz);
       const sessions = {};
@@ -2160,19 +2311,21 @@ async function renderDashboard(me) {
         ...runs.map((r, i) => ({ t: +r.start, html: `<button class="tk open" data-run="${i}"><div class="tk-time"><b>${esc(fmtTime(r.start, tz))}</b><span>open</span></div>
           <div class="tk-body"><div class="row between"><div><b>${r.slots.length} open slot${r.slots.length > 1 ? "s" : ""}</b><div class="small tk-svc">until ${esc(fmtTime(r.end, tz))} · tap to add someone</div></div><span class="tk-chip">＋</span></div></div></button>` }))]
         .sort((a, b) => a.t - b.t);
-      const br = isToday ? await brief(list, runs) : null;
+      const br = isToday && ROLE !== "staff" ? await brief(list, runs) : null;
       panel.innerHTML = `<div class="stack">
         ${br ? br.html : ""}
         <div class="pulse">
           <div><span class="small" style="opacity:.75">${isToday ? t("Cleared today") : "Cleared"}</span><b class="big">${money(cleared, me.currency)}</b>${due ? `<span class="small" style="opacity:.75">+ ${money(due, me.currency)} still due</span>` : ""}</div>
           <div class="fill"><div class="ring" style="--p:${fill}"><span>${fill}%</span></div><span class="tiny" style="opacity:.75">${avail ? `${openCount} open` : "Day off"}</span></div>
         </div>
+        ${whoFilter()}
         <div class="daynav"><button id="prev" aria-label="Previous day">‹</button>
           <div style="text-align:center"><b style="font-family:var(--display);font-size:20px">${isToday ? "Today" : esc(fmtDate(from, tz, { weekday:"long" }))}</b><div class="small muted">${esc(fmtDate(+from + 6 * 3600000, tz, { day:"numeric", month:"long" }))}</div></div>
           <button id="next" aria-label="Next day">›</button></div>
         ${list.some((b) => b.status === "confirmed") ? `<p class="tiny faint" style="text-align:center">${esc(t("Swipe right → done & paid · swipe left → no-show · tap for more"))}</p>` : ""}
         <div class="timeline">${items.length ? items.map((x) => x.html).join("") : `<div class="card empty">${avail ? "Nothing booked yet." : "You're not working this day."} Share your link to fill it.</div>`}</div>
       </div>`;
+      bindWho(panel);
       document.getElementById("prev").onclick = () => { st.day = addDays(st.day, -1); draw(); };
       document.getElementById("next").onclick = () => { st.day = addDays(st.day, 1); draw(); };
       panel.querySelectorAll("[data-run]").forEach((b) => b.onclick = () => { const r = runs[+b.dataset.run];
@@ -2184,19 +2337,22 @@ async function renderDashboard(me) {
     }
 
     if (st.tab === "upcoming") {
-      const list = (await api.bookings(new Date(), new Date(Date.now() + 60 * 86400000))).filter((b) => b.status === "confirmed" || (b.status === "held" && +new Date(b.hold_expires_at) > Date.now()));
+      const list = (await api.bookings(new Date(), new Date(Date.now() + 60 * 86400000))).filter(mine).filter((b) => b.status === "confirmed" || (b.status === "held" && +new Date(b.hold_expires_at) > Date.now()));
       const wl = await api.waitlist(todayIn(tz), addDays(todayIn(tz), 60));
       const groups = {}; list.forEach((b) => { const k = dayKey(partsInTz(new Date(b.starts_at), tz)); (groups[k] = groups[k] || []).push(b); });
       panel.innerHTML = `<div class="stack">
+        ${whoFilter()}
         ${wl.length ? `<div class="card stack"><div class="row between"><h3>Waitlist</h3><span class="pill amber">${wl.length}</span></div>
           ${wl.map((w) => `<div class="row between small"><span><b>${esc(w.client_name)}</b><span class="faint"> · ${esc(fmtDate(keyToUtc(w.day, 720, tz), tz, { weekday:"short", day:"numeric", month:"short" }))}</span></span>
             <span class="row" style="gap:6px"><a class="btn sm wa" target="_blank" rel="noopener" href="${waLink(w.client_phone, `Hi ${firstName(w.client_name)}! A slot is open with ${me.display_name}. Book it here 👉 ${link}`)}">Offer</a><button class="x" data-wrm="${w.id}" aria-label="Remove">✕</button></span></div>`).join("")}</div>` : ""}
         ${Object.keys(groups).length ? Object.entries(groups).map(([k, bs]) => `<h3 style="margin-top:8px">${esc(fmtDate(bs[0].starts_at, tz, { weekday:"long", day:"numeric", month:"short" }))}</h3><div class="timeline">${bs.map((b) => ticket(b)).join("")}</div>`).join("")
           : `<div class="card empty">No upcoming bookings yet.</div>`}</div>`;
       panel.querySelectorAll("[data-wrm]").forEach((b) => b.onclick = async () => { await api.removeWaitlist(b.dataset.wrm); draw(); });
+      bindWho(panel);
       bindSwipes(panel);
     }
 
+    if (st.tab === "team") return teamPanel(panel, me, async () => { team = await api.staffAll().catch(() => team); });
     if (st.tab === "clients") return peopleTab(panel).catch((e) => { console.error(e); panel.innerHTML = `<div class="card">${esc(errMsg(e))}</div>`; });
   }
   draw();
