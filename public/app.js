@@ -128,6 +128,8 @@ const SKINS = {
   consultant: { icon:"💼", label:"Consultant",        client:"Client",  clients:"Clients",  session:"Session",     cutoff:12, hint:"Legal, finance, career, business advice" },
   general:    { icon:"✨", label:"Something else",    client:"Client",  clients:"Clients",  session:"Session",     cutoff:4,  hint:"Any service sold by the hour" },
 };
+// The words a business uses for its people and sessions (a football academy has players, a clinic has patients).
+const skinFor = (p) => { const base = SKINS[p && p.skin] || SKINS.general, t = p && p.crm && p.crm.playbook && p.crm.playbook.terms; return t ? { ...base, ...t } : base; };
 const EXAMPLES = {
   clinic: "I'm Dr. Ananya. I take clinic consultations Monday to Saturday, 5 PM to 8:30 PM, 15 minutes each at ₹600. On Sundays I do online video consults 10 AM to 1 PM at ₹800.",
   tutor: "I teach Bharatanatyam Tuesday and Thursday evenings 5 to 7 PM, ₹1,500 per month, plus 1-on-1 lessons Saturday mornings at ₹600.",
@@ -176,6 +178,9 @@ const passLink = (id) => HASH ? `${base()}#p-${id}` : `${origin}/p/${id}`;
 const waLink = (phone, text) => `https://wa.me/${digits(phone)}?text=${encodeURIComponent(text)}`;
 const waShare = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
 const firstName = (n) => String(n || "").replace(/^(dr|mr|mrs|ms|prof)\.?\s+/i, "").split(/\s+/)[0];
+// A business name ("Dubai Stars Football Academy") is not a person: don't greet it by its first word.
+const isBizName = (n) => /\b(academy|studio|studios|clinic|salon|centre|center|club|spa|school|institute|lounge|gym|fitness|llc|ltd|fze|co|group|house|bar|barbers?|dental|hospital|lab|labs|team|&)\b/i.test(String(n || "")) || String(n || "").trim().split(/\s+/).length > 3;
+const hiName = (n) => isBizName(n) ? "" : firstName(n);
 let toastTimer;
 function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.remove("act"); t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2800); }
 async function copy(text, done = "Copied") { try { await navigator.clipboard.writeText(text); toast(done); } catch { sheet(`<h3>Copy this</h3><textarea class="input" rows="5" readonly onclick="this.select()">${esc(text)}</textarea>`); } }
@@ -1159,7 +1164,7 @@ async function renderStorefront(handle) {
   if (!p) return renderNotFound();
   const [services, hours] = await Promise.all([api.services(p.id), api.hours(p.id)]);
   document.title = `Book ${p.display_name} · Slot`;
-  const tz = p.timezone, skin = SKINS[p.skin] || SKINS.general;
+  const tz = p.timezone, skin = skinFor(p);
   const days = Array.from({ length: 21 }, (_, i) => addDays(todayIn(tz), i));
   const st = { svc: services[0] || null, day: null, part: "all", slot: null, busy: [], wl: false, seats: 1, arrive: ARRIVE };
   const savings = (s) => { if (s.sessions < 2) return 0; const single = services.find((x) => x.sessions === 1 && x.duration_min === s.duration_min && x.price > 0); return single ? Math.max(0, single.price * s.sessions - s.price) : 0; };
@@ -1793,6 +1798,26 @@ const guessCountry = () => { const tz = Intl.DateTimeFormat().resolvedOptions().
   if (hit) return hit[0]; if (/Kolkata|Calcutta/.test(tz)) return "IN"; if (/Dubai|Muscat/.test(tz)) return "AE"; const l = (navigator.language || "").split("-")[1]; return COUNTRIES[l] ? l : "AE"; };
 const gwBadge = (g, st) => st === "active" ? `<span class="gst on">✓ Connected</span>` : st === "pending" ? `<span class="gst wait">Finishing sign-up</span>` : st === "requested" ? `<span class="gst wait">Activation requested</span>` : GATEWAYS[g].fast ? `<span class="gst">Instant</span>` : `<span class="gst">On request</span>`;
 
+// Choose your business: search 100+ types, or browse by category. Built for one thumb.
+function playbookPicker(onPick) {
+  const PBK = window.SlotPlaybooks; let cat = "popular", q = "";
+  const s = sheet(`<div class="pbp"><h3>What kind of business?</h3>
+    <input class="input pbp-q" id="pbq" type="search" placeholder="Search: yoga, dentist, football, tutor…" autocomplete="off" enterkeyhint="search">
+    <div class="pbp-cats" id="pbc">${[["popular", "★", "Popular"], ...PBK.CATS].map(([k, ic, n]) => `<button data-c="${k}" class="${k === cat ? "on" : ""}">${ic} ${esc(n)}</button>`).join("")}</div>
+    <div class="pbp-list" id="pbl"></div></div>`);
+  const list = s.el.querySelector("#pbl");
+  const paint = () => {
+    const rows = q ? PBK.search(q) : cat === "popular" ? PBK.POPULAR.map(PBK.byId) : PBK.ALL.filter((p) => p.cat === cat);
+    list.innerHTML = rows.length ? rows.map((p) => { const sv = p.svcs.split(";").slice(0, 3).map((x) => x.split("|")[0]).join(" · ");
+      return `<button class="pbp-row" data-id="${p.id}"><i>${p.icon}</i><span><b>${esc(p.name)}</b><small>${esc(sv)}</small></span><em>›</em></button>`; }).join("")
+      : `<div class="pbp-none"><p class="small muted">No exact match — start with “Something else” and shape it your way.</p><button class="pbp-row" data-id="other"><i>✨</i><span><b>Something else</b><small>Start simple, add your own services</small></span><em>›</em></button></div>`;
+    list.querySelectorAll("[data-id]").forEach((b) => b.onclick = () => { s.close(); onPick(b.dataset.id); });
+  };
+  s.el.querySelector("#pbq").oninput = (e) => { q = e.target.value; s.el.querySelectorAll("[data-c]").forEach((x) => x.classList.toggle("on", !q && x.dataset.c === cat)); paint(); };
+  s.el.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { cat = b.dataset.c; q = ""; s.el.querySelector("#pbq").value = ""; s.el.querySelectorAll("[data-c]").forEach((x) => x.classList.toggle("on", x === b)); paint(); b.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" }); });
+  paint();
+}
+
 function renderOnboarding() {
   const cc0 = guessCountry();
   const prov = { display_name: "", handle: "", tagline: "", whatsapp: "", country: cc0, currency: COUNTRIES[cc0].cur, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || COUNTRIES[cc0].tz,
@@ -1801,12 +1826,23 @@ function renderOnboarding() {
     tax_name: packFor(cc0).tax[0], tax_rate: packFor(cc0).tax[1], tax_id: null, prices_include_tax: true };
   const accounts = {}; // gateway -> {status, details}
   let draft = null, text = "", step = 1, how = "", dir = 1, handleTouched = false;
+  // The playbook: the chosen business template, its bricks (on/off) and its checklist.
+  const PBK = window.SlotPlaybooks; let pb = null, bricks = {}, todos = {};
+  const choosePlaybook = (id) => { pb = PBK.byId(id); if (!pb) return; const o = pb.o;
+    prov.skin = pb.skin; prov.cutoff_hours = o.cut ?? 4;
+    bricks = { reminders: true, cutoff: true, deposit: typeof o.dep === "number" && o.dep > 0, prepay: o.dep === "full", noshow: !!o.ns, buffer: !!o.buf, trial: !!o.trial,
+      pack: pb.svcs.split(";").some((x) => +(x.split("|")[4] || 1) > 1), club: !!o.club, rebook: !!o.rebook, thanks: true, winback: !!o.rebook, birthday: !!o.club, gifts: !!o.gifts };
+    todos = Object.fromEntries((o.todo || []).map((k) => [k, true]));
+    how = "tpl"; draft = playbookDraft(); };
+  const playbookDraft = () => { const all = PBK.services(pb, prov.currency), trial = pb.o.trial ? PBK.services({ id: pb.id + "t", svcs: pb.o.trial }, prov.currency)[0] : null;
+    const services = all.filter((x) => bricks.pack || x.sessions === 1); if (trial && bricks.trial) services.push(trial);
+    return { services: services.length ? services : all.slice(0, 1), hours: PBK.hours(pb.hours, packFor(prov.country).off || []) }; };
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const STEPS = ["Business", "Inventory", "Channels", "Payments"];
   const C = () => COUNTRIES[prov.country];
 
   // The card that builds itself as they go — like a new bank card being issued.
-  const bizCard = () => { const sk = SKINS[prov.skin] || SKINS.general, live = Object.entries(accounts).filter(([, a]) => a.status === "active").map(([g]) => GATEWAYS[g].name);
+  const bizCard = () => { const sk = pb ? { icon: pb.icon } : SKINS[prov.skin] || SKINS.general, live = Object.entries(accounts).filter(([, a]) => a.status === "active").map(([g]) => GATEWAYS[g].name);
     return `<div class="bizcard ${prov.display_name ? "filled" : ""}">
       <div class="bc-top"><span class="bc-chip">${sk.icon}</span><span class="bc-flag">${C().flag} ${esc(prov.currency)}</span></div>
       <div class="bc-name">${esc(prov.display_name || "Your business")}</div>
@@ -1845,7 +1881,9 @@ function renderOnboarding() {
       <div class="flagrow">${top.map((k) => `<button class="flagb ${prov.country === k ? "on" : ""}" data-cc="${k}"><i>${COUNTRIES[k].flag}</i>${esc(COUNTRIES[k].name.replace("United Arab Emirates", "UAE").replace("United Kingdom", "UK").replace("Saudi Arabia", "Saudi"))}</button>`).join("")}
         <select class="flagb sel" id="ccm" aria-label="Other country"><option value="">More…</option>${more.map((k) => `<option value="${k}" ${prov.country === k ? "selected" : ""}>${COUNTRIES[k].flag} ${esc(COUNTRIES[k].name)}</option>`).join("")}</select></div>
       <div class="onb-q">What kind of business?</div>
-      <div class="typegrid">${Object.entries(SKINS).map(([k, v]) => `<button class="typeb ${prov.skin === k ? "on" : ""}" data-sk="${k}"><i>${v.icon}</i><b>${esc(v.label)}</b></button>`).join("")}</div>
+      ${pb ? `<button class="pb-chosen" id="pbpick"><i>${pb.icon}</i><span><b>${esc(pb.name)}</b><small>${esc((PBK.CATS.find((c) => c[0] === pb.cat) || [])[2] || "")} · best practice loaded</small></span><em>Change</em></button>`
+        : `<div class="typegrid">${PBK.POPULAR.slice(0, 8).map((id) => { const x = PBK.byId(id); return `<button class="typeb" data-pb="${id}"><i>${x.icon}</i><b>${esc(x.name)}</b></button>`; }).join("")}</div>
+      <button class="pb-search" id="pbpick">🔎 <span>Search ${PBK.ALL.length}+ business types</span><em>›</em></button>`}
       <label class="f"><span>Business name clients see</span><input class="input big" id="dn" value="${esc(prov.display_name)}" placeholder="e.g. Glow Salon Jumeirah" autocomplete="organization"></label>
       <label class="f"><span>Your booking link</span><div class="prefix"><b>${esc(HASH ? "slot.me" : location.host)}/</b><input class="input" id="hd" value="${esc(prov.handle)}" ${DEMO ? "disabled" : ""} autocapitalize="off"></div></label>
       <label class="f"><span>Business WhatsApp</span><div class="prefix"><b>+${esc(C().dial)}</b><input class="input" id="wa" type="tel" inputmode="tel" value="${esc(prov.whatsapp.replace(new RegExp("^" + C().dial), ""))}" placeholder="50 123 4567"></div></label>`,
@@ -1855,15 +1893,16 @@ function renderOnboarding() {
       prov.whatsapp = C().dial + digits(wa.value).replace(new RegExp("^(00)?" + C().dial), "").replace(/^0+/, "");
       const card = $app.querySelector(".bizcard"); card.outerHTML = bizCard(); document.getElementById("next").disabled = !ready1(); };
     dn.oninput = sync; wa.oninput = sync; hd.oninput = () => { handleTouched = true; sync(); };
-    const setCountry = (k) => { prov.country = k; prov.currency = COUNTRIES[k].cur; prov.timezone = COUNTRIES[k].tz; prov.tax_name = packFor(k).tax[0]; prov.tax_rate = packFor(k).tax[1]; if (k === "IN") prov.gateway = "upi"; draw(); };
+    const setCountry = (k) => { prov.country = k; prov.currency = COUNTRIES[k].cur; prov.timezone = COUNTRIES[k].tz; prov.tax_name = packFor(k).tax[0]; prov.tax_rate = packFor(k).tax[1]; if (k === "IN") prov.gateway = "upi"; if (pb) draft = playbookDraft(); draw(); };
     $app.querySelectorAll("[data-cc]").forEach((b) => b.onclick = () => setCountry(b.dataset.cc));
     document.getElementById("ccm").onchange = (e) => e.target.value && setCountry(e.target.value);
-    $app.querySelectorAll("[data-sk]").forEach((b) => b.onclick = () => { prov.skin = b.dataset.sk; prov.cutoff_hours = SKINS[prov.skin].cutoff; $app.querySelectorAll("[data-sk]").forEach((x) => x.classList.toggle("on", x === b)); sync(); });
+    $app.querySelectorAll("[data-pb]").forEach((b) => b.onclick = () => { choosePlaybook(b.dataset.pb); draw(); });
+    document.getElementById("pbpick").onclick = () => playbookPicker((id) => { choosePlaybook(id); draw(); });
     document.getElementById("next").onclick = () => {
       if (!DEMO && (prov.handle.length < 3 || RESERVED.has(prov.handle))) return toast("Pick a link name of at least 3 letters.");
       go(2); };
   }
-  const ready1 = () => !!prov.skin && prov.display_name.length >= 2 && digits(prov.whatsapp).length - C().dial.length >= 7;
+  const ready1 = () => !!pb && prov.display_name.length >= 2 && digits(prov.whatsapp).length - C().dial.length >= 7;
 
   // ---- 2. Inventory ----
   function stepInventory() {
@@ -1873,15 +1912,16 @@ function renderOnboarding() {
       <p class="onb-sub">Your services, prices and opening hours become bookable slots on every channel at once.</p>
       <div class="howgrid">
         <button class="howb ${how === "ai" ? "on" : ""}" data-how="ai"><i>✨</i><b>Describe it</b><small>Speak or type, Slot builds it</small></button>
-        <button class="howb ${how === "tpl" ? "on" : ""}" data-how="tpl"><i>⚡</i><b>Use a template</b><small>Ready-made for ${esc(sk.label.split(" /")[0].toLowerCase())}</small></button>
+        <button class="howb ${how === "tpl" ? "on" : ""}" data-how="tpl"><i>${pb ? pb.icon : "⚡"}</i><b>${pb ? "Best-practice template" : "Use a template"}</b><small>${esc(pb ? pb.name : "Ready-made for " + sk.label.split(" /")[0].toLowerCase())}</small></button>
         <button class="howb ${how === "manual" ? "on" : ""}" data-how="manual"><i>✍️</i><b>Add myself</b><small>Service by service</small></button>
       </div>
       ${how === "ai" ? `<div class="speak"><textarea class="input" id="tx" rows="4" placeholder="${esc(EXAMPLES[prov.skin] || EXAMPLES.general || "")}">${esc(text)}</textarea>
           ${Rec ? `<button class="mic" id="mic" aria-label="Speak"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>` : ""}</div>
         <button class="btn block ghost" id="build">✨ Build my schedule</button>` : ""}
-      ${draft ? invPreview() : ""}`, { disabled: !(draft && draft.services.length && draft.services.every((s) => s.name)) });
+      ${draft ? invPreview() : ""}
+      ${pb ? playbookBricks() : ""}`, { disabled: !(draft && draft.services.length && draft.services.every((s) => s.name)) });
     $app.querySelectorAll("[data-how]").forEach((b) => b.onclick = () => { how = b.dataset.how;
-      if (how === "tpl") { const p = window.SlotParser.parseSchedule(EXAMPLES[prov.skin] || EXAMPLES.salon, { currency: prov.currency }); draft = parsedToDraft(p, { ...prov, display_name: prov.display_name || "x" }); }
+      if (how === "tpl") { if (pb) draft = playbookDraft(); else { const p = window.SlotParser.parseSchedule(EXAMPLES[prov.skin] || EXAMPLES.salon, { currency: prov.currency }); draft = parsedToDraft(p, { ...prov, display_name: prov.display_name || "x" }); } }
       if (how === "manual") draft = { services: [{ key: "n0", name: "", duration_min: 60, price: 0, sessions: 1, mode: "venue", meet_url: "", kind: "appointment", capacity: 1, lastminute_pct: 0, lastminute_hours: 3 }],
         hours: [1, 2, 3, 4, 5].map((wd) => ({ weekday: wd, start_time: "09:00", end_time: "18:00", svc: null })) };
       if (how === "ai") draft = null;
@@ -1897,7 +1937,7 @@ function renderOnboarding() {
       const before = tx.value ? tx.value.trim() + " " : ""; mic.classList.add("live");
       r.onresult = (e) => { tx.value = before + Array.from(e.results).map((x) => x[0].transcript).join(" "); text = tx.value; };
       r.onend = () => mic.classList.remove("live"); r.onerror = () => { mic.classList.remove("live"); toast("Couldn't hear that — try typing."); }; try { r.start(); } catch { mic.classList.remove("live"); } };
-    bindInv();
+    bindInv(); bindBricks();
     document.getElementById("bk").onclick = () => { readInv(); go(1); };
     document.getElementById("next").onclick = () => { readInv(); if (!draft.services.every((s) => s.name.trim() && s.duration_min >= 5 && s.price >= 0)) return toast("Give each service a name, minutes and a price.");
       if (!draft.hours.length) return toast("Pick at least one working day."); go(3); };
@@ -1913,6 +1953,25 @@ function renderOnboarding() {
     <div class="grid2"><label class="f"><span>From</span><input class="input" id="hs" type="time" value="${(draft.hours[0] || {}).start_time || "09:00"}"></label>
       <label class="f"><span>Until</span><input class="input" id="he" type="time" value="${(draft.hours[0] || {}).end_time || "18:00"}"></label></div>
     ${draft.hours.length ? `<p class="tiny faint">${summarizeHours(draft.hours, draft.services)}</p>` : ""}`;
+  // The Lego: every best practice of this trade as a brick to keep or remove. Required bricks are locked.
+  const brickText = (t) => { const o = pb.o, trial = o.trial ? o.trial.split("|")[0] : "", clubName = { rewards: "Points & tiers", membership: "Membership club", stamps: "Stamp card" }[o.club] || "Stamp card";
+    return t.replace("{cut}", o.cut ?? 4).replace("{dep}", typeof o.dep === "number" && o.dep ? o.dep : 20).replace("{ns}", o.ns || 50).replace("{buf}", o.buf || 10).replace("{trial}", trial || "A first session free").replace("{club}", clubName).replace("{rebook}", o.rebook || 30); };
+  const playbookBricks = () => { const o = pb.o, must = new Set(o.must || []), rel = PBK.BRICKS.filter(([k]) => !(k === "deposit" && o.dep === "full") && !(k === "prepay" && o.dep !== "full") && !(k === "trial" && !o.trial));
+    const on = Object.values(bricks).filter(Boolean).length + Object.values(todos).filter(Boolean).length;
+    return `<div class="pb-head"><div class="onb-q">The ${esc(pb.name)} playbook</div><span class="pill">${on} on</span></div>
+      <p class="tiny faint" style="margin-top:-4px">What the best ${esc(pb.name.toLowerCase())} businesses do. Keep what fits, switch off what doesn't — change it any time.</p>
+      <div class="bricks pbb">${rel.map(([k, ic, t, d, req]) => `<button class="pbrick ${bricks[k] ? "on" : ""} ${req ? "req" : ""}" data-bk="${k}" ${req ? "aria-disabled=\"true\"" : ""}><i>${ic}</i><span><b>${esc(t)}</b><small>${esc(brickText(d))}</small></span><em>${req ? "🔒" : bricks[k] ? "✓" : "+"}</em></button>`).join("")}</div>
+      ${(o.todo || []).length ? `<div class="onb-q">Checklist for your first weeks</div><div class="pbtodo">${o.todo.map((k) => { const x = PBK.TODO[k]; if (!x) return ""; const req = must.has(k);
+        return `<button class="ptodo ${todos[k] ? "on" : ""} ${req ? "req" : ""}" data-td="${k}" title="${esc(x[2])}"><i>${x[0]}</i>${esc(x[1])}${req ? " 🔒" : ""}</button>`; }).join("")}</div>` : ""}`; };
+  const bindBricks = () => { if (!pb) return;
+    $app.querySelectorAll("[data-bk]").forEach((b) => b.onclick = () => { const k = b.dataset.bk, req = (PBK.BRICKS.find((x) => x[0] === k) || [])[4];
+      if (req) return toast("This one protects your time — it stays on.");
+      readInv(); bricks[k] = !bricks[k];
+      if (k === "deposit" && bricks.deposit) bricks.prepay = false; if (k === "prepay" && bricks.prepay) bricks.deposit = false;
+      if (k === "trial" || k === "pack") { const keep = draft.services.filter((x) => !x.key.startsWith(pb.id)); draft.services = [...playbookDraft().services, ...keep]; }
+      draw(); });
+    $app.querySelectorAll("[data-td]").forEach((b) => b.onclick = () => { const k = b.dataset.td; if ((pb.o.must || []).includes(k)) return toast("Required for this kind of business."); todos[k] = !todos[k]; b.classList.toggle("on", !!todos[k]); });
+  };
   const readInv = () => { if (!draft) return; $app.querySelectorAll(".invrow").forEach((el) => { const s = draft.services[+el.dataset.i];
     el.querySelectorAll("[data-k]").forEach((inp) => { s[inp.dataset.k] = inp.dataset.k === "name" ? inp.value.trim() : Number(inp.value); }); }); };
   const bindInv = () => {
@@ -2028,6 +2087,16 @@ function renderOnboarding() {
     document.getElementById("live").onclick = async (e) => {
       const btn = e.currentTarget; btn.disabled = true; btn.querySelector("span").textContent = "Going live…";
       const online = live.length || accounts.stripe;
+      if (pb) { const o = pb.o;
+        prov.cutoff_hours = o.cut ?? prov.cutoff_hours; prov.buffer_min = bricks.buffer ? Math.min(120, o.buf || 10) : 0; prov.noshow_fee_pct = bricks.noshow ? (o.ns || 50) : 0;
+        prov.pay_policy = bricks.prepay ? "full" : bricks.deposit ? "deposit" : "venue"; if (bricks.deposit) prov.deposit_pct = Math.max(5, typeof o.dep === "number" && o.dep ? o.dep : 20);
+        const t = o.terms || [];
+        prov.crm = { journeys: { thanks: !!bricks.thanks, rebook: !!bricks.rebook, birthday: !!bricks.birthday, winback: !!bricks.winback, package: !!bricks.pack },
+          playbook: { id: pb.id, name: pb.name, icon: pb.icon, rebook_days: o.rebook || 0, todo: Object.keys(todos).filter((k) => todos[k] || (o.must || []).includes(k)), done: [], must: o.must || [],
+            terms: t.length ? { client: t[0], clients: t[1], session: t[2] } : null } };
+        const club = defaultClub({ ...prov }, o.club || "stamps");
+        if (!bricks.club) Object.keys(club).forEach((k) => { if (club[k] && typeof club[k] === "object" && "on" in club[k] && k !== "gifts") club[k].on = false; });
+        club.gifts = { ...(club.gifts || {}), on: !!bricks.gifts }; club.on = !!(bricks.club || bricks.gifts); prov.club = club; }
       const { wa_mode, ...provCols } = prov;
       const p = { ...provCols, pay_policy: online ? prov.pay_policy : "venue", payment_mode: online && prov.pay_policy !== "venue" ? "link" : "venue",
         upi_id: prov.upi_id || null, handle: DEMO ? "demo" : prov.handle };
@@ -2064,7 +2133,7 @@ function renderLive(me) {
   $app.innerHTML = `<div class="wrap stack-lg">
     <div class="live-hero"><div class="confetti" aria-hidden="true">${Array.from({ length: 18 }, (_, i) => `<i style="--i:${i}"></i>`).join("")}</div>
       <span class="pill" style="background:var(--amber);color:var(--ink)">You're live</span>
-      <h1 style="font-size:34px;margin-top:12px">${esc(firstName(me.display_name))}, your booking link is ready.</h1>
+      <h1 style="font-size:34px;margin-top:12px">${hiName(me.display_name) ? esc(hiName(me.display_name)) + ", your" : "Your"} booking link is ready.</h1>
       <div class="liveurl">${esc(link.replace(/^https?:\/\//, ""))}</div>
       <div class="qr-box" style="align-self:center">${qrSvg(link, 150)}</div>
     </div>
@@ -2230,7 +2299,7 @@ async function renderSetup(existing, isNew, seed, onDone) {
 
 // ================= provider command center =================
 async function renderDashboard(me) {
-  const tz = me.timezone, skin = SKINS[me.skin] || SKINS.general, link = refLink(me.handle, "wa"), plainLink = linkFor(me.handle);
+  const tz = me.timezone, skin = skinFor(me), link = refLink(me.handle, "wa"), plainLink = linkFor(me.handle);
   const st = { tab: "today", day: todayIn(tz), open: null };
   const curSym = (money(0, me.currency).replace(/[\d.,\s\u00a0]/g, "") || "$").slice(0, 3);
   const TRANSFER = me.currency === "INR" ? "UPI" : "Transfer";
@@ -2738,16 +2807,33 @@ async function renderDashboard(me) {
     const ps0 = pushState();
     if (ps0 === "ready" && !localStorage.getItem("slot_push_skip")) acts.push({ i: "🔔", l: "Turn on booking alerts", s: "Get pinged for every booking & payment", go: async () => { if (await enablePush()) draw(); } });
     if (ps0 === "install" && !localStorage.getItem("slot_push_skip")) acts.push({ i: "📲", l: "Add Slot to your home screen", s: "Needed on iPhone for booking alerts", go: () => sheet(`<h3>Add Slot to your home screen</h3><p class="muted">In Safari, tap <b>Share</b> then <b>Add to Home Screen</b>. Open Slot from there and tap "Turn on booking alerts".</p>`) });
+    const pbk = me.crm && me.crm.playbook;
+    if (pbk && pbk.todo && pbk.todo.length) { const left = pbk.todo.filter((k) => !(pbk.done || []).includes(k));
+      if (left.length) { const x = window.SlotPlaybooks.TODO[left[0]] || ["📋", left[0]]; acts.unshift({ i: "📋", l: `Your playbook · ${pbk.todo.length - left.length}/${pbk.todo.length} done`, s: `Next: ${x[1]}`, go: playbookSheet }); } }
     if (waAct) acts.unshift(waAct);
     if (!acts.length) acts.push({ i: "↗", l: "Share your link", s: "Keep tomorrow full", go: shareSheet });
     const greet = t(hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening");
     const html = `<div class="brief">
-      <div class="brief-top"><span class="small">${greet}, ${esc(firstName(me.display_name))}</span>
+      <div class="brief-top"><span class="small">${greet}${hiName(me.display_name) ? ", " + esc(hiName(me.display_name)) : ""}</span>
         <b>${live.length} ${live.length === 1 ? "booking" : "bookings"} · ${money(expected, me.currency)}${gaps ? ` · ${gaps} gap${gaps > 1 ? "s" : ""}` : ""}</b></div>
       <button class="brief-do ${acts[0].hot ? "hot" : ""}" data-bi="0"><i>${esc(acts[0].i)}</i><span><b>${esc(acts[0].l)}</b><small>${esc(acts[0].s)}</small></span><em>→</em></button>
       ${acts.length > 1 ? `<div class="brief-more">${acts.slice(1, 4).map((a, i) => `<button data-bi="${i + 1}"><i>${esc(a.i)}</i>${esc(a.l)}</button>`).join("")}</div>` : ""}
     </div>`;
     return { html, bind: (root) => root.querySelectorAll("[data-bi]").forEach((x) => x.onclick = () => acts[+x.dataset.bi].go()) };
+  }
+
+  // The owner's playbook: the best-practice checklist chosen at sign-up. Tick things off; add or remove bricks.
+  function playbookSheet() {
+    const PBK = window.SlotPlaybooks, pbk = me.crm.playbook, must = new Set(pbk.must || []);
+    const all = Object.keys(PBK.TODO), done = new Set(pbk.done || []);
+    const s = sheet(`<h3>${esc(pbk.icon || "📋")} Your ${esc(pbk.name || "")} playbook</h3>
+      <p class="small muted">What the best businesses like yours do. Tick each one off as you set it up.</p>
+      <div class="stack" id="pbt">${pbk.todo.map((k) => { const x = PBK.TODO[k]; return x ? `<label class="pbt-row ${done.has(k) ? "done" : ""}"><input type="checkbox" data-k="${k}" ${done.has(k) ? "checked" : ""}><i>${x[0]}</i><span><b>${esc(x[1])}${must.has(k) ? " 🔒" : ""}</b><small>${esc(x[2])}</small></span></label>` : ""; }).join("")}</div>
+      <details><summary class="small" style="font-weight:600;cursor:pointer">+ Add more from the library</summary><div class="pbtodo" style="margin-top:10px">${all.filter((k) => !pbk.todo.includes(k)).map((k) => `<button class="ptodo" data-add="${k}"><i>${PBK.TODO[k][0]}</i>${esc(PBK.TODO[k][1])}</button>`).join("")}</div></details>
+      <p class="tiny faint">Deposits, reminders, follow-ups and your club live in Setup and Clients — change them any time.</p>`);
+    const save = async () => { me.crm = { ...me.crm, playbook: { ...pbk } }; try { await api.saveCrm(me.crm); } catch (e) { toast(errMsg(e)); } };
+    s.el.querySelectorAll("[data-k]").forEach((c) => c.onchange = () => { const d = new Set(pbk.done || []); c.checked ? d.add(c.dataset.k) : d.delete(c.dataset.k); pbk.done = [...d]; c.closest("label").classList.toggle("done", c.checked); save(); });
+    s.el.querySelectorAll("[data-add]").forEach((b) => b.onclick = () => { pbk.todo = [...pbk.todo, b.dataset.add]; save(); s.close(); playbookSheet(); });
   }
 
   async function boost() {
