@@ -41,6 +41,9 @@ async function contextFor(p: any, who: { name?: string; phone?: string }, dryRun
   const phone = digits(who.phone ?? ""), phones = [phone, "+" + phone];
   const passUrl = (id: string) => `${SITE}/p/${id}`;
   const svcName = (id: string) => (services ?? []).find((s: any) => s.id === id)?.name ?? "";
+  // The customer's personal key: every link opens their own page on the business's booking site, already signed in.
+  const token = !dryRun && phone.length >= 8 ? ((await admin.rpc("home_link_for", { p_provider: p.id, p_phone: phone })).data as string | null) : null;
+  const bookUrl = (o: Record<string, string> = {}) => { const q = new URLSearchParams(Object.entries({ ...(token ? { k: token } : {}), ...o }).filter(([, v]) => v)); const qs = q.toString(); return `${SITE}/${p.handle}${qs ? "?" + qs : ""}`; };
   const mine = async () => {
     if (dryRun || phone.length < 8) return null;
     const { data } = await admin.from("bookings").select("id,service_id,starts_at,status").eq("provider_id", p.id).in("client_phone", phones)
@@ -49,6 +52,16 @@ async function contextFor(p: any, who: { name?: string; phone?: string }, dryRun
   };
   return {
     biz: p.display_name, link: `${SITE}/${p.handle}?ref=wa`, loc: p.location, map: p.maps_url, name: who.name, flow,
+    home: token ? `${SITE}/m/${token}` : bookUrl(), bookUrl, passUrl: passUrl,
+    usual: async () => {
+      if (dryRun || phone.length < 8) return null;
+      const { data } = await admin.from("bookings").select("service_id,starts_at").eq("provider_id", p.id).in("client_phone", phones).in("status", ["confirmed", "completed"])
+        .eq("is_block", false).lt("starts_at", new Date().toISOString()).order("starts_at", { ascending: false }).limit(10);
+      if (!data?.length) return null;
+      const n: Record<string, number> = {}; data.forEach((b: any) => { n[b.service_id] = (n[b.service_id] ?? 0) + 1; });
+      const top = Object.keys(n).sort((a, z) => n[z] - n[a])[0], last = data.find((b: any) => b.service_id === top)!;
+      return { service_id: top, starts_at: last.starts_at, day: keyOf(new Date(last.starts_at)) };
+    },
     services: services ?? [], today, addDays,
     weekdayOf: (k: string) => new Date(k + "T12:00:00Z").getUTCDay(),
     dayName: (k: string, l: string) => new Intl.DateTimeFormat(LOC[l] ?? "en", { timeZone: "UTC", weekday: "long", day: "numeric", month: "short" }).format(new Date(k + "T12:00:00Z")),
@@ -104,7 +117,7 @@ async function converse(p: any, key: string, who: { name?: string; phone?: strin
   // deno-lint-ignore no-explicit-any
   const out = await (slotBrain as any)(ctx, text, sess?.state ?? null);
   await admin.from("wa_sessions").upsert({ key, provider_id: p.id, state: out.state, updated_at: new Date().toISOString() });
-  return out as { text: string; ui: any; state: any };
+  return { ...out, booked: !!out.state?.last && out.state.last !== sess?.state?.last } as { text: string; ui: any; state: any; booked: boolean };
 }
 
 // ---------- Meta Graph API ----------
@@ -242,10 +255,10 @@ async function disconnect(req: Request) {
 function toMeta(out: { text: string; ui: any }, flow: { id?: string; token?: string }) {
   const u = out.ui;
   if (!u) return { type: "text", text: { body: out.text.slice(0, 4000), preview_url: true } };
-  const body = { text: u.body };
-  if (u.type === "buttons") return { type: "interactive", interactive: { type: "button", body, action: { buttons: u.buttons.map((b: any) => ({ type: "reply", reply: { id: b.id, title: b.title } })) } } };
+  const body = { text: u.body }, footer = u.footer ? { footer: { text: u.footer } } : {};
+  if (u.type === "buttons") return { type: "interactive", interactive: { type: "button", body, ...footer, action: { buttons: u.buttons.map((b: any) => ({ type: "reply", reply: { id: b.id, title: b.title } })) } } };
   if (u.type === "list") return { type: "interactive", interactive: { type: "list", body, action: { button: u.button, sections: u.sections } } };
-  if (u.type === "cta") return { type: "interactive", interactive: { type: "cta_url", body, action: { name: "cta_url", parameters: { display_text: u.button, url: u.url } } } };
+  if (u.type === "cta") return { type: "interactive", interactive: { type: "cta_url", body, ...footer, action: { name: "cta_url", parameters: { display_text: u.button, url: u.url } } } };
   if (u.type === "flow" && flow.id) return { type: "interactive", interactive: { type: "flow", body, action: { name: "flow", parameters: {
     flow_message_version: "3", flow_id: flow.id, flow_token: flow.token, flow_cta: u.button, flow_action: "data_exchange" } } } };
   return { type: "text", text: { body: out.text.slice(0, 4000), preview_url: true } };
@@ -332,9 +345,10 @@ Deno.serve(async (req) => {
         if (!p || p.wa_assistant === false) continue;
         await seen(phoneId, m.id);
         const { data: acct } = await admin.from("whatsapp_accounts").select("flow_id,flow_status").eq("provider_id", p.id).maybeSingle();
-        const flowId = acct?.flow_status === "published" && p.wa_phone_id === phoneId ? acct.flow_id : null;
+        const flowId = acct?.flow_status === "published" && p.wa_phone_id === phoneId && p.channels?.wa_form === true ? acct.flow_id : null;
         const out = await converse(p, `wa:${m.from}`, { name, phone: m.from }, input, false, !!flowId);
         if (!out) continue;
+        if (out.booked) await admin.rpc("track", { p_handle: p.handle, p_session: `wa${String(m.from).slice(-8)}${Date.now().toString(36)}`, p_channel: "whatsapp-chat", p_event: "book", p_ms: null });
         if (name) await admin.from("wa_sessions").update({ state: { ...out.state, name } }).eq("key", `wa:${m.from}`);
         await reply(phoneId, m.from, out, { id: flowId ?? undefined, token: flowId ? await flowToken(p.id, digits(m.from)) : undefined });
       }

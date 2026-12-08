@@ -30,6 +30,7 @@ const SLOT_T = {
   },
 };
 const SLOT_RX = {
+  person: /\b(person|human|someone|staff|agent|real person|talk to (you|someone)|call me)\b|موظف|شخص|إنسان|इंसान|स्टाफ|व्यक्ति|ആളെ|സ്റ്റാഫ്/i,
   greet: /^(hi|hii+|hello|hey|salam|assalam|marhaba|namaste|namaskar|good (morning|evening|afternoon))\b|السلام|مرحبا|اهلا|أهلا|हाय|नमस्ते|हेलो|നമസ്കാരം|ഹായ്/i,
   price: /price|cost|how much|rate|fee|charges?|menu|سعر|اسعار|أسعار|(?:^|\s)بكم|(?:^|\s)كم(?:\s|$|؟)|बिल|कीमत|कितना|रेट|फीस|വില|എത്ര|ചാർജ്/i,
   where: /where|address|location|map|direction|وين|أين|اين|موقع|عنوان|कहाँ|कहां|पता|लोकेशन|എവിടെ|വിലാസം|ലൊക്കേഷൻ/i,
@@ -58,6 +59,10 @@ function slotFill(s, v) { return s.replace(/\{(\w+)\}/g, (_, k) => (v[k] ?? ""))
 // Optional ctx extras (server and test chat): flow, upcoming(), cancel(id), move(id, slot), bookingInfo(id), openDays(serviceId), optIn(name)
 const SLOT_U = {
   en: {
+    pickTime: "📅 Pick a time", manage: "Change or cancel", myPage: "🗓 My page", bookIt: "✅ Book it", footer: "Instant replies · say “person” for the team",
+    usualQ: "Hi{n} 👋 Your usual *{svc}* is free {day} at {time}. Shall I book it?", freeT: "Free {day}{part} at *{biz}*:\n{times}", more: " +{n} more",
+    pricesT: "*{biz}* 👇\n{list}", hiNew: "Hi{n} 👋 Welcome to *{biz}*. Pick a time that suits you — it takes a few seconds.", hiBack: "Welcome back{n} 👋 You're booked for *{svc}* — {day} at {time}.",
+    mineT: "You're booked for *{svc}*\n🗓 {Day} · {time}\n\nChange or cancel in one tap 👇", fallT: "I can find you a time, share prices or the location — or just ask, like “free tomorrow evening?”",
     book: "📅 Book a time", prices: "💰 Prices", where: "📍 Location", mine: "🗓 My booking", human: "🙋 Talk to us",
     welcome: "Hi{n}! 👋 Welcome to *{biz}*.\nBook in seconds, right here in WhatsApp. What would you like to do?",
     welcomeBack: "Welcome back{n}! 👋\nYou're booked for *{svc}* — {day} at {time}.\nWhat would you like to do?",
@@ -84,6 +89,10 @@ const SLOT_U = {
     fHeldB: "{svc}\n{day} · {time}\n\nThis time is held for 15 minutes. Tap Done and pay the {dep} deposit from the chat to confirm it.", fDone: "Done",
   },
   ar: {
+    pickTime: "📅 اختر الوقت", manage: "تغيير أو إلغاء", myPage: "🗓 صفحتي", bookIt: "✅ احجزه", footer: "ردود فورية · اكتب «موظف» للتحدث مع الفريق",
+    usualQ: "أهلاً{n} 👋 موعدك المعتاد *{svc}* متاح {day} الساعة {time}. هل أحجزه؟", freeT: "المتاح {day}{part} لدى *{biz}*:\n{times}", more: " +{n} أخرى",
+    pricesT: "*{biz}* 👇\n{list}", hiNew: "أهلاً{n} 👋 مرحباً بك في *{biz}*. اختر الوقت المناسب — يستغرق ثوانٍ.", hiBack: "أهلاً بعودتك{n} 👋 لديك حجز *{svc}* — {day} الساعة {time}.",
+    mineT: "لديك حجز *{svc}*\n🗓 {Day} · {time}\n\nغيّر أو ألغِ بلمسة واحدة 👇", fallT: "أستطيع إيجاد موعد لك أو إرسال الأسعار أو الموقع — أو اسأل مثلاً: «متاح بكرة مساءً؟»",
     book: "📅 احجز موعد", prices: "💰 الأسعار", where: "📍 الموقع", mine: "🗓 حجزي", human: "🙋 تحدث معنا",
     welcome: "أهلاً{n}! 👋 مرحباً بك في *{biz}*.\nاحجز خلال ثوانٍ هنا في واتساب. ماذا تريد أن تفعل؟",
     welcomeBack: "أهلاً بعودتك{n}! 👋\nلديك حجز *{svc}* — {day} الساعة {time}.\nماذا تريد أن تفعل؟",
@@ -110,6 +119,10 @@ const SLOT_U = {
     fHeldB: "{svc}\n{day} · {time}\n\nالموعد محجوز لك 15 دقيقة. اضغط تم وادفع العربون {dep} من المحادثة لتأكيده.", fDone: "تم",
   },
   hi: {
+    pickTime: "📅 समय चुनें", manage: "बदलें या रद्द करें", myPage: "🗓 मेरा पेज", bookIt: "✅ बुक करें", footer: "तुरंत जवाब · टीम के लिए “person” लिखें",
+    usualQ: "नमस्ते{n} 👋 आपकी रोज़ की *{svc}* {day} {time} बजे खाली है। बुक कर दूँ?", freeT: "*{biz}* में {day}{part} खाली:\n{times}", more: " +{n} और",
+    pricesT: "*{biz}* 👇\n{list}", hiNew: "नमस्ते{n} 👋 *{biz}* में स्वागत है। अपना समय चुनें — बस कुछ सेकंड।", hiBack: "फिर से स्वागत है{n} 👋 आपकी बुकिंग: *{svc}* — {day} {time} बजे।",
+    mineT: "आपकी बुकिंग: *{svc}*\n🗓 {Day} · {time}\n\nएक टैप में बदलें या रद्द करें 👇", fallT: "मैं समय ढूँढ सकता हूँ, कीमतें या लोकेशन भेज सकता हूँ — या पूछें: “कल शाम खाली है?”",
     book: "📅 टाइम बुक करें", prices: "💰 कीमतें", where: "📍 लोकेशन", mine: "🗓 मेरी बुकिंग", human: "🙋 हमसे बात करें",
     welcome: "नमस्ते{n}! 👋 *{biz}* में आपका स्वागत है।\nयहीं WhatsApp में सेकंडों में बुक करें। आप क्या करना चाहेंगे?",
     welcomeBack: "फिर से स्वागत है{n}! 👋\nआपकी बुकिंग: *{svc}* — {day} {time} बजे।\nआप क्या करना चाहेंगे?",
@@ -136,6 +149,10 @@ const SLOT_U = {
     fHeldB: "{svc}\n{day} · {time}\n\nयह समय 15 मिनट के लिए रोका गया है। Done दबाएँ और चैट से {dep} एडवांस भरें।", fDone: "हो गया",
   },
   ml: {
+    pickTime: "📅 സമയം തിരഞ്ഞെടുക്കൂ", manage: "മാറ്റുക / റദ്ദാക്കുക", myPage: "🗓 എന്റെ പേജ്", bookIt: "✅ ബുക്ക് ചെയ്യൂ", footer: "ഉടൻ മറുപടി · ടീമിനായി “person” എന്ന് എഴുതൂ",
+    usualQ: "നമസ്കാരം{n} 👋 നിങ്ങളുടെ പതിവ് *{svc}* {day} {time}-ന് ഒഴിവുണ്ട്. ബുക്ക് ചെയ്യട്ടേ?", freeT: "*{biz}*-ൽ {day}{part} ഒഴിവുള്ളവ:\n{times}", more: " +{n} കൂടി",
+    pricesT: "*{biz}* 👇\n{list}", hiNew: "നമസ്കാരം{n} 👋 *{biz}*-ലേക്ക് സ്വാഗതം. സൗകര്യമുള്ള സമയം തിരഞ്ഞെടുക്കൂ — കുറച്ച് സെക്കൻഡ് മതി.", hiBack: "വീണ്ടും സ്വാഗതം{n} 👋 നിങ്ങളുടെ ബുക്കിംഗ്: *{svc}* — {day} {time}.",
+    mineT: "നിങ്ങളുടെ ബുക്കിംഗ്: *{svc}*\n🗓 {Day} · {time}\n\nഒരു ടാപ്പിൽ മാറ്റുക അല്ലെങ്കിൽ റദ്ദാക്കുക 👇", fallT: "സമയം കണ്ടെത്താനും വിലകളോ ലൊക്കേഷനോ അയയ്ക്കാനും എനിക്ക് കഴിയും — “നാളെ വൈകുന്നേരം ഒഴിവുണ്ടോ?” എന്ന് ചോദിക്കാം.",
     book: "📅 സമയം ബുക്ക് ചെയ്യൂ", prices: "💰 വിലകൾ", where: "📍 ലൊക്കേഷൻ", mine: "🗓 എന്റെ ബുക്കിംഗ്", human: "🙋 സംസാരിക്കാം",
     welcome: "നമസ്കാരം{n}! 👋 *{biz}*-ലേക്ക് സ്വാഗതം.\nഇവിടെ WhatsApp-ൽ തന്നെ നിമിഷങ്ങൾക്കകം ബുക്ക് ചെയ്യാം. എന്താണ് വേണ്ടത്?",
     welcomeBack: "വീണ്ടും സ്വാഗതം{n}! 👋\nനിങ്ങളുടെ ബുക്കിംഗ്: *{svc}* — {day} {time}.\nഎന്താണ് വേണ്ടത്?",
@@ -187,6 +204,7 @@ async function slotBrain(ctx, text, state) {
   const say = (ui, extra) => { if (typeof ui === "string") ui = { type: "text", body: ui }; ui.body = slotCut(F(ui.body), 1024);
     if (ui.buttons) ui.buttons = ui.buttons.slice(0, 3).map((b) => ({ id: b.id, title: slotCut(F(b.title), 20) }));
     if (ui.button) ui.button = slotCut(F(ui.button), 20);
+    if (ui.footer) ui.footer = slotCut(F(ui.footer), 60);
     if (ui.sections) ui.sections = ui.sections.map((s) => ({ title: slotCut(s.title, 24), rows: s.rows.map((r) => ({ id: r.id, title: slotCut(r.title, 24), description: slotCut(r.description || "", 72) })) }));
     return { text: slotAsText(ui), ui: ui.type === "text" ? null : ui, state: { ...state, lang, ...(extra || {}) } }; };
   const dl = (k) => k === ctx.today ? L.today : k === ctx.addDays(ctx.today, 1) ? L.tomorrow : ctx.dayName(k, lang);
@@ -213,9 +231,20 @@ async function slotBrain(ctx, text, state) {
       sec.rows.push({ id: `@${prefix}:${i + 1}`, title: ctx.time(s.starts_at), description: [many ? s.service_name : "", s.price ? ctx.money(s.price) : ""].filter(Boolean).join(" · ") }); });
     return { type: "list", body, button: U.chooseTime, sections }; };
   const up = async () => (ctx.upcoming ? await ctx.upcoming().catch(() => null) : null);
+  // WhatsApp is the inbox; choosing happens on the business's page. Every link carries the customer's personal key.
+  const bookLink = (o) => (ctx.bookUrl ? ctx.bookUrl(o || {}) : ctx.link);
+  const toPage = (body, o, extra) => say({ type: "cta", body, button: U.pickTime, url: bookLink(o) }, extra);
+  // Their usual: same service, same weekday, within an hour of their last visit — if it's free this week.
+  const usualSlot = async () => { const u = ctx.usual ? await ctx.usual().catch(() => null) : null; if (!u) return null;
+    const wd = ctx.weekdayOf(u.day), h = ctx.hour(u.starts_at);
+    for (let i = 0; i < 8; i++) { const k = ctx.addDays(ctx.today, i); if (ctx.weekdayOf(k) !== wd) continue;
+      const hit = uniq((await ctx.slotsFor(k)).filter((x) => String(x.service_id) === String(u.service_id)).map((x) => ({ ...x, day: k }))).sort((a, z) => Math.abs(ctx.hour(a.starts_at) - h) - Math.abs(ctx.hour(z.starts_at) - h))[0];
+      if (hit && Math.abs(ctx.hour(hit.starts_at) - h) <= 1) return hit; }
+    return null; };
   const menu = (mine) => ({ type: "buttons", buttons: [{ id: "@book", title: U.book }, mine ? { id: "@mine", title: U.mine } : { id: "@prices", title: U.prices }, { id: "@where", title: U.where }] });
   const bookFlow = async () => {
     if (ctx.flow) return say({ type: "flow", body: U.flowBody, button: U.flowCta }, { offered: [] });
+    if (ctx.bookUrl) return toPage(U.hiNew, {}, { offered: [] });
     if (ctx.services.length === 1) return times(ctx.services[0].id);
     return say({ type: "list", body: U.pickSvc, button: U.seeSvc, sections: [{ title: ctx.biz, rows: ctx.services.slice(0, 10).map((s) => ({ id: `@svc:${s.id}`, title: s.name, description: svcDesc(s) })) }] });
   };
@@ -239,15 +268,25 @@ async function slotBrain(ctx, text, state) {
 
   if (cmd) {
     const [c, arg] = [cmd.split(":")[0], cmd.slice(cmd.indexOf(":") + 1)];
-    if (c === "hi" || c === "menu") { const b = await up(); if (b) { Object.assign(v, { svc: b.service_name, day: dl(b.day), time: ctx.time(b.starts_at) }); return say({ ...menu(true), body: U.welcomeBack }); } return say({ ...menu(false), body: U.welcome }); }
+    if (c === "hi" || c === "menu") { const b = await up();
+      if (ctx.bookUrl) {
+        if (b) { Object.assign(v, { svc: b.service_name, day: dl(b.day), time: ctx.time(b.starts_at) }); return say({ type: "cta", body: U.hiBack, button: U.myPage, url: ctx.home || bookLink(), footer: U.footer }); }
+        const us = await usualSlot();
+        if (us) { Object.assign(v, { svc: us.service_name, day: dl(us.day), time: ctx.time(us.starts_at) }); return say({ type: "buttons", body: U.usualQ, footer: U.footer, buttons: [{ id: "@yes", title: U.bookIt }, { id: "@book", title: U.other }] }, { pending: us }); }
+        return say({ type: "cta", body: U.hiNew, button: U.pickTime, url: bookLink(), footer: U.footer }); }
+      if (b) { Object.assign(v, { svc: b.service_name, day: dl(b.day), time: ctx.time(b.starts_at) }); return say({ ...menu(true), body: U.welcomeBack }); } return say({ ...menu(false), body: U.welcome }); }
     if (c === "book") return bookFlow();
     if (c === "svc") return times(arg);
     if (c === "pick") { const s = pickAt(+arg); if (!s) return state.svc ? times(state.svc) : bookFlow(); return confirmBox(s, [{ id: "@yes", title: U.yes }, { id: `@svc:${s.service_id}`, title: U.other }], U.confirmQ); }
     if (c === "yes") { if (!state.pending) return bookFlow(); return doBook(state.pending); }
+    if (c === "prices" && ctx.bookUrl) { v.list = ctx.services.slice(0, 8).map((s) => `• ${s.name}${svcDesc(s) ? " — " + svcDesc(s) : ""}`).join("\n"); return toPage(U.pricesT); }
     if (c === "prices") return say({ type: "list", body: U.pricesB, button: U.seeSvc, sections: [{ title: ctx.biz, rows: ctx.services.slice(0, 10).map((s) => ({ id: `@svc:${s.id}`, title: s.name, description: svcDesc(s) || "—" })) }] });
     if (c === "where") { v.loc = ctx.loc || ""; v.map = ""; if (ctx.map) return say({ type: "cta", body: ctx.loc ? `📍 *${ctx.biz}*\n${ctx.loc}` : `📍 *${ctx.biz}*`, button: U.openMaps, url: ctx.map }); return say(ctx.loc ? F(L.where) : L.nowhere); }
     if (c === "human") return say(U.humanB, { human: Date.now() + 12 * 3600e3 });
-    if (c === "mine") { const b = await up(); if (!b) return say({ ...menu(false), body: U.noMine });
+    if (c === "mine") { const b = await up();
+      if (ctx.bookUrl) { if (!b) return toPage(U.noMine); Object.assign(v, { svc: b.service_name, day: dl(b.day), time: ctx.time(b.starts_at) });
+        return say({ type: "cta", body: U.mineT, button: U.manage, url: ctx.passUrl ? ctx.passUrl(b.id) : ctx.home }, { booking: b }); }
+      if (!b) return say({ ...menu(false), body: U.noMine });
       Object.assign(v, { svc: b.service_name, day: dl(b.day), time: ctx.time(b.starts_at) });
       return say({ type: "buttons", body: U.mineB, buttons: [{ id: "@move", title: U.move }, { id: "@cancel", title: U.cancel }, { id: "@keep", title: U.keep }] }, { booking: b }); }
     if (c === "keep") return say(U.keepOk);
@@ -271,6 +310,7 @@ async function slotBrain(ctx, text, state) {
       Object.assign(v, { svc: b.service_name, day: dl(b.day), time: ctx.time(b.starts_at), dep: ctx.money(b.deposit || 0), addr: ctx.loc ? `\n📍 ${ctx.loc}` : "" });
       return b.held ? say({ type: "cta", body: U.heldB, button: U.payBtn, url: b.pass }) : say({ type: "cta", body: U.bookedB, button: U.viewPass, url: b.pass });
     }
+    if (ctx.bookUrl) return toPage(U.fallT);
     return say({ ...menu(false), body: U.fallbackB });
   }
 
@@ -283,6 +323,7 @@ async function slotBrain(ctx, text, state) {
     if (Date.now() - (state.at || 0) > 3 * 3600e3) { const again = await ahead(s.service_id); v.svc = s.service_name; return again.length ? say(timesUi(L.stale.split("\n")[0], again, "pick"), { offered: again, at: Date.now(), mode: "book" }) : say(U.nothing); }
     return doBook(s);
   }
+  if (SLOT_RX.person.test(norm)) return slotBrain(ctx, "@human", { ...state, lang });
   if (SLOT_RX.change.test(norm)) return slotBrain(ctx, "@mine", { ...state, lang });
   if (SLOT_RX.where.test(norm)) return slotBrain(ctx, "@where", { ...state, lang });
   if (SLOT_RX.price.test(norm)) return slotBrain(ctx, "@prices", { ...state, lang });
@@ -299,11 +340,20 @@ async function slotBrain(ctx, text, state) {
     const pickFrom = async (k) => uniq(svcFilter((await ctx.slotsFor(k)).filter((s) => !part || partOf(s.starts_at) === part)).map((s) => ({ ...s, day: k })));
     v.day = dl(want); v.part = part ? L.parts[part] : "";
     let offered = slotSpread(await pickFrom(want), 10);
+    if (ctx.bookUrl) { // one message: a few times, and one tap to the page with that day open
+      let k = want, all = await pickFrom(want);
+      for (let i = 1; !all.length && i <= 14; i++) { k = ctx.addDays(want, i); all = await pickFrom(k); }
+      if (!all.length) return say(U.nothing);
+      if (k !== want) { v.next = dl(k); }
+      const few = slotSpread(all, 4); v.times = few.map((x) => ctx.time(x.starts_at)).join(" · ") + (all.length > few.length ? slotFill(U.more, { n: all.length - few.length }) : "");
+      if (k !== want) v.day = dl(k);
+      return toPage(U.freeT, { day: k, svc: ctx.services.length > 1 && all.every((x) => x.service_id === all[0].service_id) ? all[0].service_id : "" }); }
     if (offered.length) return say(timesUi(U.freeB, offered, "pick"), { offered, at: Date.now(), mode: "book" });
     for (let i = 1; i <= 14; i++) { const k = ctx.addDays(want, i); offered = slotSpread(await pickFrom(k), 10); if (offered.length) { v.next = dl(k); return say(timesUi(U.noneB, offered, "pick"), { offered, at: Date.now(), mode: "book" }); } }
     return say(U.nothing);
   }
   if (SLOT_RX.greet.test(norm) || !state.lang) return slotBrain(ctx, "@hi", { ...state, lang });
+  if (ctx.bookUrl) return toPage(U.fallT);
   return say({ type: "buttons", body: U.fallbackB, buttons: [{ id: "@book", title: U.book }, { id: "@prices", title: U.prices }, { id: "@human", title: U.human }] });
 }
 

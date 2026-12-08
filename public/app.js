@@ -137,7 +137,7 @@ const EXAMPLES = {
   general: "Sessions Monday to Friday 9am to 6pm, 60 minutes, AED 200.",
 };
 const ERRORS = {
-  not_enough_points:"Not enough points for that reward yet.", club_off:"This club is paused right now.",
+  not_enough_points:"Not enough points for that reward yet.", club_off:"This club is paused right now.", gift_not_paid:"This gift card goes live once the business confirms the payment.", gift_used:"This gift card has already been used.", gifts_off:"Gift cards aren't available here right now.", bad_amount:"Please choose an amount.", too_many:"Too many tries — please wait a little.",
   slot_taken:"Someone just took that slot. Please pick another time.",
   outside_hours:"That time is outside working hours.",
   slot_in_past:"That time has already passed.",
@@ -369,7 +369,7 @@ function sheet(html, { onClose } = {}) {
 
 // ---------- WhatsApp preview: the customer's chat, drawn the way WhatsApp draws it ----------
 // ask(text) -> { text, ui } (the assistant's reply)   flow(req) -> next screen of the booking form (see slotFlow in brain.js)
-function waPhone({ title, sub, note, ask, flow, chips = [], start }) {
+function waPhone({ title, sub, note, ask, flow, chips = [], start, onWebOpen, onWebClose }) {
   const wrap = document.createElement("div"); wrap.className = "wap-wrap";
   wrap.innerHTML = `<div class="wap" role="dialog" aria-modal="true" aria-label="WhatsApp preview">
     <header class="wap-top"><button class="wap-back" aria-label="Close">‹</button><div class="wap-av">${esc(initials(title))}</div>
@@ -400,7 +400,7 @@ function waPhone({ title, sub, note, ask, flow, chips = [], start }) {
     busy = false; st.textContent = sub;
   };
   const render = (out) => {
-    const u = out.ui, txt = `<div class="wap-txt">${fmt(u ? u.body : out.text)}${stamp()}</div>`;
+    const u = out.ui, txt = `<div class="wap-txt">${fmt(u ? u.body : out.text)}${u && u.footer ? `<small class="wap-foot-note">${esc(u.footer)}</small>` : ""}${stamp()}</div>`;
     if (!u) return bubble("in", txt);
     const btns = u.type === "buttons" ? u.buttons.map((b) => `<button type="button" class="wap-btn" data-id="${esc(b.id)}" data-t="${esc(b.title)}"><span>↩</span>${esc(b.title)}</button>`).join("")
       : u.type === "list" ? `<button type="button" class="wap-btn" data-list><span>☰</span>${esc(u.button)}</button>`
@@ -410,8 +410,19 @@ function waPhone({ title, sub, note, ask, flow, chips = [], start }) {
     d.querySelectorAll("[data-id]").forEach((b) => b.onclick = () => send(b.dataset.id, b.dataset.t));
     const lb = d.querySelector("[data-list]"); if (lb) lb.onclick = () => listSheet(u);
     const ub = d.querySelector("[data-url]"); if (ub) ub.onclick = () => { const url = ub.dataset.url;
+      if (url.startsWith(location.origin)) return openWeb(url);
       if (/^https?:\/\//.test(url) && !url.includes("(test")) window.open(url, "_blank", "noopener"); else toast("In a real chat this opens the customer's booking page"); };
     const fb = d.querySelector("[data-flow]"); if (fb) fb.onclick = () => openFlow();
+  };
+
+  // A link to the business's page opens the way WhatsApp opens links: a browser sliding over the chat.
+  const openWeb = (url) => {
+    const w = document.createElement("div"); w.className = "wap-web";
+    w.innerHTML = `<div class="wweb-top"><button type="button" aria-label="Close">✕</button><span><b>${esc(title)}</b><small>${esc(location.host)}</small></span><button type="button" aria-hidden="true" tabindex="-1">⋮</button></div><iframe title="${esc(title)}" src="${esc(url)}"></iframe>`;
+    phone.appendChild(w); requestAnimationFrame(() => w.classList.add("open"));
+    const before = onWebOpen ? onWebOpen() : null;
+    w.querySelector("button").onclick = async () => { w.classList.remove("open"); setTimeout(() => w.remove(), 280);
+      if (onWebClose) { const msg = await onWebClose(await before).catch(() => null); if (msg) { const dots = bubble("in", `<div class="wap-txt"><span class="wap-dots"><i></i><i></i><i></i></span></div>`); setTimeout(() => { dots.remove(); render(msg); }, 700); } } };
   };
 
   // A list message opens a sheet of choices with radio buttons, then Send — like WhatsApp.
@@ -555,13 +566,14 @@ const CLUB_BRICKS = [ // key, icon, name, what it does
   ["wallet", "💳", "Prepaid wallet", "Top up, get bonus value"],
   ["referral", "🤝", "Give & get", "Friends bring friends"],
   ["birthday", "🎂", "Birthday gift", "Points in their birthday week"],
+  ["gifts", "🎁", "Gift cards", "Sold on your page, spent as credit"],
   ["circle", "◎", "Slot Circle", "Points that travel to partner businesses"],
 ];
 const CLUB_RECIPES = [ // key, name, line, bricks
-  ["rewards", "Points & tiers", "Earn, climb, unlock. Best for salons, spas and studios.", ["points", "tiers", "rewards", "offpeak", "birthday"]],
-  ["membership", "Membership club", "Monthly plans with included sessions. Best for clinics, coaches and gyms.", ["plans", "wallet", "tiers", "referral", "points", "rewards"]],
-  ["stamps", "Stamp card", "Simple and loved. Every 6th visit free.", ["stamps", "referral", "birthday"]],
-  ["everything", "The full club", "Every brick switched on. Tune it later.", ["points", "tiers", "rewards", "offpeak", "stamps", "plans", "wallet", "referral", "birthday"]],
+  ["rewards", "Points & tiers", "Earn, climb, unlock. Best for salons, spas and studios.", ["points", "tiers", "rewards", "offpeak", "birthday", "gifts"]],
+  ["membership", "Membership club", "Monthly plans with included sessions. Best for clinics, coaches and gyms.", ["plans", "wallet", "tiers", "referral", "points", "rewards", "gifts"]],
+  ["stamps", "Stamp card", "Simple and loved. Every 6th visit free.", ["stamps", "referral", "birthday", "gifts"]],
+  ["everything", "The full club", "Every brick switched on. Tune it later.", ["points", "tiers", "rewards", "offpeak", "stamps", "plans", "wallet", "referral", "birthday", "gifts"]],
 ];
 const RECIPE_FOR = { salon: "rewards", studio: "rewards", clinic: "membership", tutor: "membership", consultant: "membership", general: "stamps" };
 function defaultClub(p, recipe) {
@@ -587,6 +599,7 @@ function defaultClub(p, recipe) {
     wallet: { on: on.has("wallet"), packs: [{ pay: 500 * k, get: 550 * k }, { pay: 1000 * k, get: 1150 * k }] },
     referral: { on: on.has("referral"), give: 200, get: 200 },
     birthday: { on: on.has("birthday"), pts: 200 },
+    gifts: { on: on.has("gifts"), amounts: [100 * k, 250 * k, 500 * k] },
     circle: { on: false } };
 }
 function tierOf(club, tp) {
@@ -900,6 +913,35 @@ const api = DEMO ? {
   async claim(id, method) { const b0 = DemoStore.load().bookings.find((x) => x.id === id); if (b0 && b0.status === "held") await this.confirm(id); const s = DemoStore.load(), b = s.bookings.find((x) => x.id === id);
     if (b.deposit > 0) b.payment_status = "verify"; b.pay_method = b.pay_method || method || "transfer"; DemoStore.save(s); },
   async release(id) { const s = DemoStore.load(), b = s.bookings.find((x) => x.id === id); if (b && b.status === "held") { demoCredit(s, b, "released"); b.status = "released"; DemoStore.save(s); } },
+  // Customer home + gifts + funnel (demo: the personal link is "d_" + phone)
+  async homeLink(bookingId) { const b = DemoStore.load().bookings.find((x) => x.id === bookingId); return b && digits(b.client_phone).length >= 8 ? "d_" + digits(b.client_phone) : null; },
+  async myHome(token) { const s = DemoStore.load(), phone = String(token || "").replace(/^d_/, ""); if (!/^d_\d{8,15}$/.test(token || "")) return null;
+    const mine = s.bookings.filter((b) => b.client_phone === phone && !b.is_block), now = Date.now(), sv = (id) => s.services.find((x) => x.id === id) || {};
+    const row = (b) => ({ id: b.id, starts_at: b.starts_at, ends_at: b.ends_at, status: b.status, amount: b.amount, paid: b.paid, payment_status: b.payment_status, service_name: sv(b.service_id).name, duration_min: sv(b.service_id).duration_min, service_id: b.service_id });
+    const past = mine.filter((b) => ["confirmed", "completed"].includes(b.status) && +new Date(b.ends_at) <= now).sort((a, z) => z.starts_at.localeCompare(a.starts_at));
+    const cnt = {}; past.slice(0, 10).forEach((b) => { cnt[b.service_id] = (cnt[b.service_id] || 0) + 1; });
+    const client = (s.clients || []).find((c) => c.phone === phone), c = s.provider.club;
+    return { phone, name: (client && client.name) || (mine[mine.length - 1] || {}).client_name || null, usual: Object.keys(cnt).sort((a, z) => cnt[z] - cnt[a])[0] || null,
+      member: c && c.on ? demoMember(s, phone) : null, provider: { ...s.provider },
+      upcoming: mine.filter((b) => ["held", "confirmed"].includes(b.status) && +new Date(b.ends_at) > now).sort((a, z) => a.starts_at.localeCompare(z.starts_at)).slice(0, 5).map(row),
+      past: past.slice(0, 8).map(row), visits: mine.filter((b) => b.status === "completed").length,
+      gifts: (s.gifts || []).filter((g) => g.buyer_phone === phone).map((g) => ({ code: g.code, amount: g.amount, status: g.status, to: g.to_name })) }; },
+  async buyGift(h, g) { const s = DemoStore.load(); if (!(s.provider.club && s.provider.club.gifts && s.provider.club.gifts.on)) throw new Error("gifts_off");
+    if (!(g.amount >= 1)) throw new Error("bad_amount"); if ((g.buyer_name || "").trim().length < 2 || !(g.to_name || "").trim()) throw new Error("name_required"); if (digits(g.buyer_phone).length < 8) throw new Error("phone_required");
+    const code = Array.from({ length: 8 }, () => "ABCDEFGHJKMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 31)]).join("");
+    (s.gifts = s.gifts || []).unshift({ id: "g" + Date.now(), code, amount: Math.round(g.amount * 100) / 100, currency: s.provider.currency, buyer_name: g.buyer_name.trim(), buyer_phone: digits(g.buyer_phone),
+      to_name: g.to_name.trim(), to_phone: digits(g.to_phone || "") || null, message: (g.message || "").slice(0, 240), status: "pending", created_at: new Date().toISOString() }); DemoStore.save(s); return { code }; },
+  async getGift(code) { const s = DemoStore.load(), g = (s.gifts || []).find((x) => x.code === String(code).toUpperCase()); return g ? { code: g.code, amount: g.amount, currency: g.currency, status: g.status, from: g.buyer_name, to: g.to_name, message: g.message, created_at: g.created_at, provider: { ...s.provider } } : null; },
+  async redeemGift(code, phone) { const s = DemoStore.load(), g = (s.gifts || []).find((x) => x.code === String(code).toUpperCase()), ph = digits(phone);
+    if (ph.length < 8) throw new Error("phone_required"); if (!g) throw new Error("not_found"); if (g.status === "pending") throw new Error("gift_not_paid"); if (g.status !== "active") throw new Error("gift_used");
+    g.status = "redeemed"; g.redeemed_at = new Date().toISOString(); g.redeemed_phone = ph;
+    (s.club_ledger = s.club_ledger || []).push({ id: "l" + Date.now(), phone: ph, unit: "cash", delta: g.amount, kind: "gift", note: `Gift card ${g.code} from ${g.buyer_name}`, created_at: new Date().toISOString() });
+    DemoStore.save(s); return { ok: true, amount: g.amount, currency: g.currency, home: "d_" + ph }; },
+  async gifts() { return DemoStore.load().gifts || []; },
+  async setGift(id, status) { const s = DemoStore.load(), g = (s.gifts || []).find((x) => x.id === id); if (g) { g.status = status; if (status === "active") g.paid_at = new Date().toISOString(); } DemoStore.save(s); },
+  async track(h, session, channel, event, ms) { const s = DemoStore.load(); s.funnel = s.funnel || [];
+    if (s.funnel.some((e) => e.session === session && e.event === event)) return; s.funnel.push({ session, channel, event, ms, created_at: new Date().toISOString() }); if (s.funnel.length > 2000) s.funnel = s.funnel.slice(-2000); DemoStore.save(s); },
+  async funnel() { return DemoStore.load().funnel || []; },
   async getPass(id) {
     const s = DemoStore.load(), b = s.bookings.find((x) => x.id === id); if (!b) return null;
     if (b.status === "held" && +new Date(b.hold_expires_at) < Date.now()) { demoCredit(s, b, "released"); b.status = "released"; DemoStore.save(s); }
@@ -1006,6 +1048,15 @@ const api = DEMO ? {
   async claim(id, method) { const { error } = await sb.rpc("claim_payment", { p_id: id, p_method: method || "transfer" }); if (error) throw error; },
   async confirm(id) { const { error } = await sb.rpc("confirm_booking", { p_id:id }); if (error) throw error; },
   async release(id) { await sb.rpc("release_hold", { p_id:id }); },
+  async homeLink(bookingId) { if (!/^[0-9a-f-]{36}$/i.test(bookingId)) return null; const { data, error } = await sb.rpc("home_link", { p_booking_id: bookingId }); if (error) throw error; return data; },
+  async myHome(token) { if (!/^[\w-]{16,40}$/.test(token || "")) return null; const { data, error } = await sb.rpc("my_home", { p_token: token }); if (error) throw error; return data; },
+  async buyGift(h, g) { const { data, error } = await sb.rpc("buy_gift", { p_handle: h, p_amount: g.amount, p_buyer_name: g.buyer_name, p_buyer_phone: g.buyer_phone, p_to_name: g.to_name, p_to_phone: g.to_phone || null, p_message: g.message || null }); if (error) throw error; return data; },
+  async getGift(code) { if (!/^[A-Za-z0-9]{6,12}$/.test(code || "")) return null; const { data, error } = await sb.rpc("get_gift", { p_code: code }); if (error) throw error; return data; },
+  async redeemGift(code, phone) { const { data, error } = await sb.rpc("redeem_gift", { p_code: code, p_phone: phone }); if (error) throw error; return data; },
+  async gifts() { const { data, error } = await sb.from("gift_cards").select("*").order("created_at", { ascending: false }).limit(100); if (error) throw error; return data; },
+  async setGift(id, status) { const { error } = await sb.from("gift_cards").update({ status, ...(status === "active" ? { paid_at: new Date().toISOString() } : {}) }).eq("id", id); if (error) throw error; },
+  async track(h, session, channel, event, ms) { await sb.rpc("track", { p_handle: h, p_session: session, p_channel: channel, p_event: event, p_ms: ms == null ? null : Math.round(ms) }); },
+  async funnel() { const since = new Date(Date.now() - 30 * 864e5).toISOString(); const { data, error } = await sb.from("funnel_events").select("session,channel,event,ms,created_at").gte("created_at", since).limit(5000); if (error) throw error; return data; },
   async getPass(id) { if (!/^[0-9a-f-]{36}$/i.test(id)) return null; const { data, error } = await sb.rpc("get_pass", { p_id:id }); if (error) throw error; return data; },
   async reschedule(id, start) { const { error } = await sb.rpc("reschedule_booking", { p_id:id, p_new_start:start.toISOString() }); if (error) throw error; },
   async joinWaitlist(h, sid, day, name, phone) { const { error } = await sb.rpc("join_waitlist", { p_handle:h, p_service_id:sid, p_day:day, p_client_name:name, p_client_phone:phone }); if (error) throw error; },
@@ -1060,6 +1111,8 @@ async function route() {
     if (path === "/start") return DEMO ? renderOnboarding() : renderApp();
     if (path === "/developers") return renderDevelopers();
     const pm = path.match(/^\/p[-/]([\w-]+)$/); if (pm) return renderPass(pm[1]);
+    const hm = path.match(HASH ? /^\/m-([\w-]{12,40})$/ : /^\/m\/([\w-]{12,40})$/); if (hm) return renderHome(hm[1]);
+    const gm = path.match(HASH ? /^\/g-([A-Za-z0-9]{6,12})$/ : /^\/g\/([A-Za-z0-9]{6,12})$/); if (gm) return renderGift(gm[1].toUpperCase());
     const handle = path.slice(1).toLowerCase();
     if (/^[a-z0-9-]{3,30}$/.test(handle)) return renderStorefront(handle);
     renderNotFound();
@@ -1114,7 +1167,22 @@ async function renderStorefront(handle) {
   await loadBusy();
   const slotsOn = (k) => st.svc ? computeSlots({ key: k, hours, service: st.svc, busy: st.busy, tz, buffer: p.buffer_min }) : [];
   const firstOpen = () => days.find((k) => slotsOn(k).length) || days[0];
+  // Who is booking (a personal link from WhatsApp, or a returning visitor) and what they asked for (?svc, ?day, ?t)
+  const Q = new URLSearchParams(location.search || location.hash.split("?")[1] || "");
+  const tokenIn = Q.get("k") || knownMe(handle);
+  const meData = tokenIn ? await api.myHome(tokenIn).catch(() => null) : null;
+  st.me = meData && meData.provider && meData.provider.handle === handle ? { name: meData.name, phone: meData.phone, token: tokenIn, next: meData.upcoming[0] || null } : null;
+  if (st.me) rememberMe(handle, tokenIn);
+  const wantSvc = services.find((s) => s.id === (Q.get("svc") || (meData && meData.usual)));
+  if (wantSvc) st.svc = wantSvc;
   st.day = firstOpen();
+  if (Q.get("day") && days.includes(Q.get("day"))) st.day = Q.get("day");
+  const hhmm = (d) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+  if (/^\d{1,2}:\d{2}$/.test(Q.get("t") || "")) { const want = Q.get("t").padStart(5, "0"), hit = slotsOn(st.day).find((x) => hhmm(x.start) === want); if (hit) st.slot = { start: hit.start, left: hit.left || 1 }; }
+  // Measuring: how long from opening the page to a booking, by where people came from.
+  const fsid = Math.random().toString(36).slice(2, 12) + Date.now().toString(36), fch = Q.get("k") ? "whatsapp" : ((Q.get("ref") || "web").toLowerCase().slice(0, 20)), ft0 = performance.now();
+  const track = (ev) => api.track(handle, fsid, fch, ev, performance.now() - ft0).catch(() => {});
+  track("view");
 
   const ctaText = () => {
     const pr = priceAt(st.svc, st.slot.start), total = st.svc.sessions > 1 ? st.svc.price : pr.price * st.seats;
@@ -1135,6 +1203,7 @@ async function renderStorefront(handle) {
     $app.innerHTML = `<div class="wrap stack-lg">
       ${demoBanner()}
       ${langPicker()}
+      ${st.me ? `<a class="me-hello" href="${HASH ? "#m-" + st.me.token : "/m/" + st.me.token}" data-nav><span>👋 ${esc(t("Welcome back {name}", { name: firstName(st.me.name) || "" }))}${st.me.next ? `<small>${esc(t("Next visit"))}: ${esc(fmtDate(st.me.next.starts_at, tz, { weekday: "short", day: "numeric", month: "short" }))} · ${esc(fmtTime(st.me.next.starts_at, tz))}</small>` : `<small>${esc(t("Your page: visits, points, gifts"))}</small>`}</span><i>›</i></a>` : ""}
       ${st.arrive ? `<section class="arrive"><div class="glow"></div>
         <div class="tap-orb sm"><span></span><span></span><b>📶</b></div>
         <span class="tiny kick">${esc(t("Welcome to {name}", { name: p.display_name }))}</span>
@@ -1149,7 +1218,7 @@ async function renderStorefront(handle) {
         <h1>${esc(p.display_name)}</h1>
         ${p.tagline ? `<p class="muted" style="margin-top:6px">${esc(p.tagline)}</p>` : ""}
         ${p.location ? `<p class="small faint" style="margin-top:4px">📍 ${esc(p.location)}</p>` : ""}
-        ${p.whatsapp ? `<a class="wa-book" target="_blank" rel="noopener" href="${waLink(p.whatsapp, t("Hi"))}"><i>💬</i>${esc(t("Book on WhatsApp"))}</a>` : ""}
+        <div class="prof-acts">${p.whatsapp ? `<a class="wa-book" target="_blank" rel="noopener" href="${waLink(p.whatsapp, t("Hi"))}"><i>💬</i>${esc(t("Chat on WhatsApp"))}</a>` : ""}${p.club && p.club.on && p.club.gifts && p.club.gifts.on ? `<button class="gift-btn" id="giftbtn"><i>🎁</i>${esc(t("Gift card"))}</button>` : ""}</div>
         ${p.club && p.club.on ? `<div class="club-teaser"><i>✦</i><span><b>${esc(p.club.name)}</b> · ${p.club.points && p.club.points.on ? esc(t("earn points on every visit")) : p.club.stamps && p.club.stamps.on ? esc(t("every {n}th visit free", { n: p.club.stamps.every })) : esc(t("members get more"))}${p.club.offpeak && p.club.offpeak.on && p.club.points.on ? ` · <b>${p.club.offpeak.mult}×</b> ${esc(t("off-peak"))}` : ""}</span></div>` : ""}
       </section>
       ${services.length ? `
@@ -1178,12 +1247,13 @@ async function renderStorefront(handle) {
       <section class="card stack" id="details">
         <h3>${t("Your details")}</h3>
         ${st.svc.capacity > 1 && st.svc.sessions === 1 ? `<div class="row between"><span class="small" style="font-weight:600">${t("Seats")}</span><div class="stepper"><button id="sm" aria-label="Fewer">−</button><b id="sv">${st.seats}</b><button id="sp" aria-label="More">+</button></div></div>` : ""}
+        ${st.me && st.me.name ? `<div class="me-chip"><span>✓ ${esc(st.me.name)} · +${esc(st.me.phone)}</span><button class="link small" id="notme">${esc(t("Not you?"))}</button><input type="hidden" id="nm" value="${esc(st.me.name)}"><input type="hidden" id="ph" value="${esc(st.me.phone)}"></div>` : `
         <label class="f"><span>${t("Full name")}</span><input class="input" id="nm" autocomplete="name" placeholder="e.g. Aisha Rahman"></label>
-        <label class="f"><span>${t("WhatsApp number")}</span><input class="input" id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="+971 50 123 4567"></label>
+        <label class="f"><span>${t("WhatsApp number")}</span><input class="input" id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="+971 50 123 4567"></label>`}
         <label class="row small consent" style="gap:8px"><input type="checkbox" id="optin"> ${esc(t("Send me offers & reminders on WhatsApp"))}</label>
         <p class="tiny faint">${st.svc.sessions > 1 ? `Already hold a pass for this? One credit is used — nothing more to pay. ` : ""}${payNote()}</p>
       </section>
-      <div class="sticky-cta"><button class="btn block amber" id="confirm">${ctaText()}</button></div>` : ""}
+      <div class="sticky-cta"><div class="swipe" id="confirm" role="button" tabindex="0" aria-label="${esc(t("Swipe to book"))}"><span class="sw-fill"></span><span class="sw-label">${ctaText()}</span><span class="sw-knob" aria-hidden="true">→</span></div><small class="sw-hint">${esc(t("Swipe to book"))}</small></div>` : ""}
       ` : `<div class="card empty">${esc(p.display_name)} hasn't added any services yet.</div>`}
       ${VIRAL}
     </div>`;
@@ -1196,10 +1266,10 @@ async function renderStorefront(handle) {
     $app.querySelectorAll("[data-svc]").forEach((b) => b.onclick = () => { st.svc = services.find((s) => s.id === b.dataset.svc); st.slot = null; st.seats = 1; st.day = firstOpen(); draw(); });
     $app.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => { st.day = b.dataset.day; st.slot = null; st.wl = false; draw(); });
     $app.querySelectorAll("[data-part]").forEach((b) => b.onclick = () => { st.part = b.dataset.part; draw(); });
-    $app.querySelectorAll("[data-slot]").forEach((b) => b.onclick = () => { const k = keepInputs(); st.slot = { start: new Date(+b.dataset.slot), left: (all().find((x) => +x.start === +b.dataset.slot) || {}).left || 1 }; st.seats = Math.min(st.seats, st.slot.left); draw(); restore(k); document.getElementById("details").scrollIntoView({ behavior: "smooth", block: "center" }); });
+    $app.querySelectorAll("[data-slot]").forEach((b) => b.onclick = () => { track("pick"); const k = keepInputs(); st.slot = { start: new Date(+b.dataset.slot), left: (all().find((x) => +x.start === +b.dataset.slot) || {}).left || 1 }; st.seats = Math.min(st.seats, st.slot.left); draw(); restore(k); document.getElementById("details").scrollIntoView({ behavior: "smooth", block: "center" }); });
     const on = $app.querySelector(".day.on"); if (on && !st.arrive) on.scrollIntoView({ inline: "center", block: "nearest" });
     const sm = document.getElementById("sm"), sp = document.getElementById("sp");
-    const setSeats = (n) => { st.seats = Math.max(1, Math.min(n, st.slot.left, 10)); document.getElementById("sv").textContent = st.seats; document.getElementById("confirm").textContent = ctaText().replace(/&amp;/g, "&"); };
+    const setSeats = (n) => { st.seats = Math.max(1, Math.min(n, st.slot.left, 10)); document.getElementById("sv").textContent = st.seats; document.querySelector("#confirm .sw-label").innerHTML = ctaText(); };
     if (sm) sm.onclick = () => setSeats(st.seats - 1); if (sp) sp.onclick = () => setSeats(st.seats + 1);
     const wl = document.getElementById("wl"); if (wl) wl.onclick = () => { st.wl = true; draw(); };
     const wj = document.getElementById("wjoin"); if (wj) wj.onclick = async () => {
@@ -1228,20 +1298,154 @@ async function renderStorefront(handle) {
             ${p.whatsapp ? `<a class="btn block wa" target="_blank" rel="noopener" href="${waLink(p.whatsapp, `Hi! I'm here for my ${when} booking 👋`)}">${esc(t("Tell {name} I'm here", { name: firstName(p.display_name) }))}</a>` : ""}
             <a class="btn block ghost" href="${HASH ? "#p-" + r.booking_id : "/p/" + r.booking_id}" data-nav>${esc(t("Open my pass"))}</a>`; }
         catch (e) { toast(errMsg(e)); } }; };
+    const nm0 = document.getElementById("notme"); if (nm0) nm0.onclick = () => { try { localStorage.removeItem("slot_me_" + handle); } catch {} st.me = null; draw(); };
+    const gb = document.getElementById("giftbtn"); if (gb) gb.onclick = () => giftSheet(handle, p, st.me);
     const c = document.getElementById("confirm");
-    if (c) c.onclick = async () => {
+    let sw = null;
+    if (c) sw = swipeToConfirm(c, async () => {
       const name = document.getElementById("nm").value.trim(), phone = document.getElementById("ph").value;
-      if (name.length < 2) return toast(ERRORS.name_required);
-      if (digits(phone).length < 8) return toast(ERRORS.phone_required);
-      c.disabled = true; c.textContent = t("Locking your slot…");
+      if (name.length < 2) { sw.reset(); return toast(ERRORS.name_required); }
+      if (digits(phone).length < 8) { sw.reset(); return toast(ERRORS.phone_required); }
+      c.classList.add("busy"); c.querySelector(".sw-label").textContent = t("Locking your slot…");
       try { const prepay = payPolicy(p) !== "venue" && st.svc.price > 0;
         const res = prepay ? await api.hold(handle, st.svc.id, st.slot.start, name, phone, st.seats) : await api.book(handle, st.svc.id, st.slot.start, name, phone, st.seats);
         if (document.getElementById("optin") && document.getElementById("optin").checked) api.joinList(handle, name, phone, "booking").catch(() => {});
-        sessionStorage.setItem("slot_fresh", res.booking_id); go(`/p/${res.booking_id}`); }
+        track("book"); sessionStorage.setItem("slot_fresh", res.booking_id); go(`/p/${res.booking_id}`); }
       catch (e) { toast(errMsg(e)); st.slot = null; await loadBusy(); draw(); }
-    };
+    });
   };
   draw();
+  if (Q.get("gift")) giftSheet(handle, p, st.me);
+  else if (st.slot) { const d = document.getElementById("details"); if (d) d.scrollIntoView({ block: "center" }); }
+}
+
+// Swipe-to-book: drag the knob across to confirm (Enter or Space with a keyboard). A plain tap only nudges, so nobody books by accident.
+function swipeToConfirm(el, onDone) {
+  const knob = el.querySelector(".sw-knob"), fill = el.querySelector(".sw-fill"), rtl = getComputedStyle(el).direction === "rtl", sign = rtl ? -1 : 1;
+  let x0 = null, max = 0, done = false;
+  const set = (x) => { knob.style.transform = `translateX(${sign * x}px)`; fill.style.width = `${x + knob.offsetWidth + 8}px`; };
+  const back = () => { knob.style.transition = fill.style.transition = "transform .25s ease, width .25s ease"; set(0); setTimeout(() => { knob.style.transition = fill.style.transition = ""; }, 260); };
+  const finish = () => { done = true; set(el.clientWidth - knob.offsetWidth - 8); if (navigator.vibrate) navigator.vibrate(12); onDone(); };
+  el.addEventListener("pointerdown", (e) => { if (done || el.classList.contains("busy")) return; x0 = e.clientX; max = el.clientWidth - knob.offsetWidth - 8; try { el.setPointerCapture(e.pointerId); } catch {} });
+  el.addEventListener("pointermove", (e) => { if (x0 == null) return; set(Math.max(0, Math.min(max, sign * (e.clientX - x0)))); });
+  el.addEventListener("pointerup", (e) => { if (x0 == null) return; const dx = sign * (e.clientX - x0); x0 = null;
+    if (dx > max * 0.78) finish(); else { if (dx < 6) { el.classList.remove("nudge"); void el.offsetWidth; el.classList.add("nudge"); } back(); } });
+  el.addEventListener("pointercancel", () => { x0 = null; back(); });
+  el.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && !done) { e.preventDefault(); finish(); } });
+  return { reset: () => { done = false; el.classList.remove("busy"); back(); } };
+}
+
+// ================= The customer's own page ("My <business>") =================
+// Opened from any WhatsApp message with a personal link. No app, no login: the link is the key.
+const homeUrl = (token) => HASH ? `${base()}#m-${token}` : `${origin}/m/${token}`;
+const giftUrl = (code) => HASH ? `${base()}#g-${code}` : `${origin}/g/${code}`;
+const bookUrl = (handle, o = {}) => { const q = new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== "")); const qs = q.toString();
+  return HASH ? `${base()}#${handle}${qs ? "?" + qs : ""}` : `${origin}/${handle}${qs ? "?" + qs : ""}`; };
+const rememberMe = (handle, token) => { try { if (handle && token) localStorage.setItem("slot_me_" + handle, token); } catch {} };
+const knownMe = (handle) => { try { return localStorage.getItem("slot_me_" + handle) || ""; } catch { return ""; } };
+
+async function renderHome(token) {
+  const d = await api.myHome(token).catch(() => null);
+  if (!d) return renderNotFound();
+  const p = d.provider, tz = p.timezone, cur = p.currency, first = firstName(d.name) || "";
+  rememberMe(p.handle, token);
+  document.title = `${p.display_name} · Slot`;
+  const full = await api.providerByHandle(p.handle).catch(() => null), services = full ? await api.services(full.id).catch(() => []) : [];
+  if (full) p.id = full.id;
+  const usual = d.usual && (services.find((s) => s.id === d.usual) || (d.past.find((b) => b.service_id === d.usual) && { id: d.usual, name: d.past.find((b) => b.service_id === d.usual).service_name }));
+  const passHref = (id) => HASH ? "#p-" + id : "/p/" + id;
+  const next = d.upcoming[0], more = d.upcoming.slice(1);
+  const gifts = p.club && p.club.on && p.club.gifts && p.club.gifts.on;
+  const when = (b) => `${fmtDate(b.starts_at, tz, { weekday: "long", day: "numeric", month: "short" })} · ${fmtTime(b.starts_at, tz)}`;
+  $app.innerHTML = `<div class="wrap stack-lg home">
+    ${demoBanner()}
+    <header class="h-top"><div class="avatar sm">${esc(initials(p.display_name))}</div><div class="h-who"><small>${esc(t("Your page at"))}</small><b>${esc(p.display_name)}</b></div>
+      ${p.whatsapp ? `<a class="h-wa" target="_blank" rel="noopener" href="${waLink(p.whatsapp, t("Hi"))}" aria-label="WhatsApp">💬</a>` : ""}</header>
+    <h1 class="h-hi">${first ? esc(t("Hi {name}", { name: first })) + " 👋" : esc(t("Welcome back")) + " 👋"}</h1>
+    ${next ? `<a class="h-next" href="${passHref(next.id)}" data-nav>
+        <span class="h-k">${esc(next.status === "held" ? t("Waiting for payment") : t("Your next visit"))}</span>
+        <b>${esc(fmtDate(next.starts_at, tz, { weekday: "long", day: "numeric", month: "short" }))}</b>
+        <strong>${esc(fmtTime(next.starts_at, tz))}</strong>
+        <span>${esc(next.service_name)}${next.duration_min ? ` · ${next.duration_min} ${t("min")}` : ""}</span>
+        <em>${esc(t("Open pass · change · directions"))} →</em></a>
+      ${more.map((b) => `<a class="h-row" href="${passHref(b.id)}" data-nav><span><b>${esc(b.service_name)}</b><small>${esc(when(b))}</small></span><i>›</i></a>`).join("")}`
+      : `<div class="h-none"><b>${esc(t("No upcoming visits"))}</b><span class="small muted">${esc(t("Pick a time that suits you — it takes a few seconds."))}</span></div>`}
+    <a class="h-book" href="${bookUrl(p.handle, { k: token, svc: usual ? usual.id : "" })}" data-nav>
+      <span><small>${esc(usual ? t("Your usual") : t("Book a visit"))}</small><b>${esc(usual ? usual.name : t("See times"))}</b>${usual && usual.price != null ? `<em>${usual.duration_min ? usual.duration_min + " " + t("min") + " · " : ""}${usual.price ? money(usual.price, cur) : t("Free")}</em>` : ""}</span><i>→</i></a>
+    ${usual ? `<a class="link small" style="text-align:center;display:block" href="${bookUrl(p.handle, { k: token })}" data-nav>${esc(t("Book something else"))}</a>` : ""}
+    <div id="h-club"></div>
+    ${gifts ? `<a class="h-gift" href="${bookUrl(p.handle, { k: token, gift: 1 })}" data-nav><i>🎁</i><span><b>${esc(t("Send a gift card"))}</b><small>${esc(t("They choose the time, you choose the treat"))}</small></span><em>›</em></a>` : ""}
+    ${d.gifts.length ? `<section class="stack"><h3>${esc(t("Gift cards you sent"))}</h3>${d.gifts.map((g) => `<a class="h-row" href="${HASH ? "#g-" + g.code : "/g/" + g.code}" data-nav><span><b>${money(g.amount, cur)} → ${esc(g.to)}</b><small>${esc(t({ pending: "Waiting for payment", active: "Ready to use", redeemed: "Used", void: "Cancelled" }[g.status] || g.status))}</small></span><i>›</i></a>`).join("")}</section>` : ""}
+    ${d.past.length ? `<section class="stack"><div class="row between"><h3>${esc(t("Your visits"))}</h3>${d.visits ? `<span class="pill">${d.visits} ✓</span>` : ""}</div>
+      ${d.past.map((b) => `<div class="h-row"><span><b>${esc(b.service_name)}</b><small>${esc(when(b))}</small></span><a class="btn xs ghost" href="${bookUrl(p.handle, { k: token, svc: b.service_id })}" data-nav>${esc(t("Again"))}</a></div>`).join("")}</section>` : ""}
+    <div class="h-foot">
+      ${p.location ? `<a class="btn block ghost" target="_blank" rel="noopener" href="${esc(mapsFor(p))}">📍 ${esc(p.location)}</a>` : ""}
+      ${p.whatsapp ? `<a class="btn block wa" target="_blank" rel="noopener" href="${waLink(p.whatsapp, t("Hi"))}">${esc(t("Message {name}", { name: firstName(p.display_name) }))}</a>` : ""}
+      <p class="tiny faint" style="text-align:center">${esc(t("This page is yours — every WhatsApp message from {name} opens it. Keep the link private.", { name: p.display_name }))}</p>
+    </div>
+    ${VIRAL}
+  </div>`;
+  // The member card, with rewards to claim — uses their latest booking as the key.
+  const anchor = (d.upcoming[0] || d.past[0] || {}).id;
+  if (d.member && anchor) clubSection(anchor, p, document.getElementById("h-club")).catch(() => {});
+}
+
+// ================= Gift card page (the code in the link is the secret) =================
+async function renderGift(code) {
+  const g = await api.getGift(code).catch(() => null);
+  if (!g) return renderNotFound();
+  const p = g.provider, club = p.club || {};
+  document.title = `${t("A gift from {name}", { name: g.from })} · ${p.display_name}`;
+  $app.innerHTML = `<div class="wrap stack-lg">
+    ${demoBanner()}
+    <div class="gift-card ${g.status}"><div class="gc-shine"></div>
+      <div class="row between"><span class="gc-biz">${esc(p.display_name)}</span><span class="gc-tag">🎁 ${esc(t("Gift card"))}</span></div>
+      <div class="gc-amt">${money(g.amount, g.currency)}</div>
+      <div class="gc-to">${esc(t("For {name}", { name: g.to }))}<br><small>${esc(t("From {name}", { name: g.from }))}</small></div>
+      <div class="gc-code">${esc(g.code)}</div></div>
+    ${g.message ? `<blockquote class="gift-msg" dir="auto">“${esc(g.message)}”</blockquote>` : ""}
+    <div id="gift-act" class="stack"></div>
+    ${VIRAL}
+  </div>`;
+  const act = document.getElementById("gift-act");
+  if (g.status === "pending") act.innerHTML = `<div class="paynote">⏳ ${esc(t("{name} will activate this gift as soon as the payment is confirmed.", { name: p.display_name }))}</div>
+    ${p.whatsapp ? `<a class="btn block wa" target="_blank" rel="noopener" href="${waLink(p.whatsapp, `Hi! About gift card ${g.code} (${money(g.amount, g.currency)}) — how do I pay?`)}">${esc(t("Ask {name} how to pay", { name: firstName(p.display_name) }))}</a>` : ""}`;
+  else if (g.status === "active") {
+    act.innerHTML = `<p class="muted" style="text-align:center">${esc(t("Add it to your wallet with your WhatsApp number, then book whenever you like."))}</p>
+      <label class="f"><span>${esc(t("WhatsApp number"))}</span><input class="input" id="gph" type="tel" inputmode="tel" autocomplete="tel" placeholder="+971 50 123 4567"></label>
+      <button class="liquid-btn block" id="gred"><span>${esc(t("Add {x} to my wallet", { x: money(g.amount, g.currency) }))}</span></button>`;
+    act.querySelector("#gred").onclick = async () => { const b = act.querySelector("#gred"); b.disabled = true;
+      try { const r = await api.redeemGift(g.code, act.querySelector("#gph").value); rememberMe(p.handle, r.home);
+        act.innerHTML = `<div class="done-burst">✦</div><h3 style="text-align:center">${esc(t("{x} is in your wallet", { x: money(r.amount, r.currency) }))}</h3>
+          <a class="liquid-btn block" href="${bookUrl(p.handle, { k: r.home })}" data-nav><span>${esc(t("Book a visit"))}</span></a>
+          <a class="btn block ghost" href="${HASH ? "#m-" + r.home : "/m/" + r.home}" data-nav>${esc(t("Open my {name} page", { name: p.display_name }))}</a>`;
+      } catch (e) { toast(errMsg(e)); b.disabled = false; } };
+  } else act.innerHTML = `<div class="paynote">${esc(t(g.status === "redeemed" ? "This gift has been added to a wallet." : "This gift card is no longer valid."))}</div>`;
+}
+
+// Buying a gift card on the booking page: pick an amount, who it's for, a note — then send it on WhatsApp.
+function giftSheet(handle, p, me) {
+  const g = (p.club && p.club.gifts) || {}, amounts = (g.amounts && g.amounts.length ? g.amounts : [100, 250, 500]).slice(0, 4);
+  let amt = amounts[1] || amounts[0];
+  const s = sheet(`<h3>🎁 ${esc(t("Send a gift card"))}</h3>
+    <p class="small muted">${esc(t("They get a beautiful card on WhatsApp and book whenever they like at {name}.", { name: p.display_name }))}</p>
+    <div class="chips" id="gamts">${amounts.map((a) => `<button class="chipb ${a === amt ? "on" : ""}" data-a="${a}">${money(a, p.currency)}</button>`).join("")}</div>
+    <label class="f"><span>${esc(t("Their name"))}</span><input class="input" id="gto" autocomplete="off"></label>
+    <label class="f"><span>${esc(t("A note (optional)"))}</span><input class="input" id="gmsg" maxlength="240" placeholder="${esc(t("Happy birthday! Treat yourself ✨"))}"></label>
+    ${me ? `<div class="me-chip">✓ ${esc(t("From {name}", { name: me.name || "" }))} · +${esc(me.phone)}</div>` : `
+    <label class="f"><span>${esc(t("Your name"))}</span><input class="input" id="gbn" autocomplete="name"></label>
+    <label class="f"><span>${esc(t("Your WhatsApp number"))}</span><input class="input" id="gbp" type="tel" inputmode="tel" autocomplete="tel" placeholder="+971 50 123 4567"></label>`}
+    <button class="liquid-btn block" id="ggo"><span>${esc(t("Create gift card"))}</span></button>
+    <p class="tiny faint">${esc(t("You pay {name} directly. The card works once they confirm your payment.", { name: p.display_name }))}</p>`);
+  s.el.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => { amt = +b.dataset.a; s.el.querySelectorAll("[data-a]").forEach((x) => x.classList.toggle("on", x === b)); });
+  s.el.querySelector("#ggo").onclick = async () => { const b = s.el.querySelector("#ggo"); b.disabled = true;
+    const to = s.el.querySelector("#gto").value.trim(), msg = s.el.querySelector("#gmsg").value.trim();
+    try { const r = await api.buyGift(handle, { amount: amt, to_name: to, message: msg, buyer_name: me ? me.name || "Customer" : s.el.querySelector("#gbn").value, buyer_phone: me ? me.phone : s.el.querySelector("#gbp").value });
+      const link = giftUrl(r.code);
+      s.el.querySelector("#ggo").parentElement.innerHTML = `<div class="done-burst">🎁</div><h3 style="text-align:center">${esc(t("Gift card {code} is ready", { code: r.code }))}</h3>
+        <a class="liquid-btn block" target="_blank" rel="noopener" href="${waShare(`🎁 ${to}, a ${money(amt, p.currency)} gift card for ${p.display_name}!${msg ? `\n“${msg}”` : ""}\n${link}`)}"><span>${esc(t("Send it on WhatsApp"))}</span></a>
+        ${p.whatsapp ? `<a class="btn block ghost" target="_blank" rel="noopener" href="${waLink(p.whatsapp, `Hi! I bought gift card ${r.code} (${money(amt, p.currency)}). How can I pay?`)}">${esc(t("Pay {name}", { name: firstName(p.display_name) }))}</a>` : ""}`;
+    } catch (e) { toast(errMsg(e)); b.disabled = false; } };
 }
 
 // ================= Slot Pass =================
@@ -1337,6 +1541,8 @@ async function renderPass(id) {
     <a class="btn block ghost" href="/${esc(p.handle)}" data-nav>${t("Book another time")}</a>
     ${VIRAL}
   </div>`;
+  api.homeLink(id).then((tok) => { if (!tok) return; rememberMe(p.handle, tok); const at = $app.querySelector(".pass-actions") || $app.querySelector(".pass");
+    if (at && !$app.querySelector(".home-card")) at.insertAdjacentHTML("afterend", `<a class="home-card" href="${HASH ? "#m-" + tok : "/m/" + tok}" data-nav><i>✦</i><span><b>${esc(t("Your {name} page", { name: p.display_name }))}</b><small>${esc(t("Visits, points and rebooking in one tap — no app needed"))}</small></span><em>›</em></a>`); }).catch(() => {});
   const desk = (patch, msg) => async () => { try { await api.updateBooking(id, patch); toast(msg); renderPass(id); } catch (e) { toast(errMsg(e)); } };
   const dIn = document.getElementById("dk-in"); if (dIn) dIn.onclick = desk({ status: "completed", paid: true }, "Checked in ✓");
   const dPaid = document.getElementById("dk-paid"); if (dPaid) dPaid.onclick = desk({ paid: true }, "Marked paid");
@@ -2310,6 +2516,20 @@ async function renderDashboard(me) {
 
 
   // Slot only earns when the business does: Slot Pay, other gateways, growth it brings, Club sales. Cash and card at the desk are always free.
+  // How fast and how often people book, by where they came from (last 30 days).
+  async function speedSheet() {
+    const ev = await api.funnel().catch(() => []), by = {};
+    ev.forEach((e) => { const ch = /whatsapp/.test(e.channel) ? "whatsapp" : "web"; const c = by[ch] = by[ch] || { view: new Set(), book: [] };
+      if (e.event === "view") c.view.add(e.session); if (e.event === "book") c.book.push(e.ms); });
+    const med = (a) => { const x = a.filter((n) => n != null).sort((p, q) => p - q); return x.length ? x[Math.floor(x.length / 2)] : null; };
+    const dur = (ms) => ms == null ? "—" : ms < 60000 ? Math.round(ms / 1000) + "s" : Math.floor(ms / 60000) + "m " + Math.round(ms % 60000 / 1000) + "s";
+    const card = (k, label) => { const c = by[k] || { view: new Set(), book: [] }, v = c.view.size, b = c.book.length;
+      return `<div><span class="k">${label}</span><b>${b}</b><small>bookings from ${v} visit${v === 1 ? "" : "s"}${v ? ` · ${Math.round(b / v * 100)}%` : ""}</small><small>Typical time to book: <b style="font-size:14px">${dur(med(c.book))}</b></small></div>`; };
+    sheet(`<h3>⏱ Booking speed</h3><p class="small muted">Last 30 days. “From WhatsApp” means they tapped a link in your WhatsApp chat and booked on your page.</p>
+      <div class="funnel">${card("web", "Booking page")}${card("whatsapp", "From WhatsApp")}</div>
+      <p class="tiny faint">Measured from opening the page to a confirmed booking. Faster and higher is better — the numbers decide, not opinions.</p>`);
+  }
+
   async function feesSheet() {
     const pr = await api.pricing().catch(() => null) || { slot_pay_bps: 100, byo_bps: 75, growth_pct: 5, club_bps: 200, live: false };
     const now = new Date(), start = keyToUtc(todayIn(tz).slice(0, 8) + "01", 0, tz);
@@ -2347,8 +2567,9 @@ async function renderDashboard(me) {
         <button data-p="wa" class="wa-tile"><i>🤖</i><b>WhatsApp assistant</b><small>Answers & books 24/7</small></button>
         <button data-p="theme"><i>◐</i><b>Look</b><small>Light · dark · language</small></button>
         <button data-p="fees"><i>％</i><b>Slot fees</b><small>We earn when you do</small></button>
+        <button data-p="speed"><i>⏱</i><b>Booking speed</b><small>Web page vs WhatsApp</small></button>
       </div>`);
-    s.el.querySelectorAll("[data-p]").forEach((x) => x.onclick = () => { s.close(); ({ walk: () => walkIn(), block: blockTime, fill: boost, remind: reminders, cash: cashUp, share: shareSheet, wa: waChat, fees: feesSheet,
+    s.el.querySelectorAll("[data-p]").forEach((x) => x.onclick = () => { s.close(); ({ walk: () => walkIn(), block: blockTime, fill: boost, remind: reminders, cash: cashUp, share: shareSheet, wa: waChat, fees: feesSheet, speed: speedSheet,
       theme: () => { const m = cycleTheme(); toast({ auto: "Theme follows your phone", dark: "Dark mode", light: "Light mode" }[m]); } })[x.dataset.p](); });
   }
 
@@ -2422,6 +2643,9 @@ async function renderDashboard(me) {
   // run by the same brain as the live number. Uses real hours and bookings, but nothing is booked.
   function waChat() {
     let state = null, fake = null, busy31 = null;
+    // In demo mode the test chat books for real (into the demo), as a test customer — so the booking page, the customer's page and the calendar all show it.
+    const TEST = "971500000777", tok = DEMO ? "d_" + TEST : null;
+    if (DEMO) api.saveClient(TEST, { name: "Sara (test)" }).catch(() => {});
     const svcs = () => activeSvcs().map((s) => ({ id: s.id, name: s.name, price: Number(s.price), duration_min: s.duration_min }));
     const today = todayIn(tz), prepay = (price) => payPolicy(me) !== "venue" && price > 0;
     const busyAhead = () => busy31 || (busy31 = busyAll(dayBoundsUtc(today, tz)[0], dayBoundsUtc(addDays(today, 32), tz)[0]));
@@ -2430,21 +2654,34 @@ async function renderDashboard(me) {
         .map((x) => ({ starts_at: new Date(x.start).toISOString(), service_id: svc.id, service_name: svc.name, price: Number(svc.price) })))
         .filter((x) => !fake || x.starts_at !== fake.starts_at).sort((a, z) => a.starts_at.localeCompare(z.starts_at)); };
     const info = () => fake && { ...fake, held: prepay(fake.price), deposit: depositFor(me, fake.price), pass: "(test booking)" };
-    const ctx = () => ({ biz: me.display_name, link: linkFor(me.handle), loc: me.location, map: mapsFor(me), name: "Sara", flow: true,
+    const home = async () => (DEMO ? await api.myHome(tok).catch(() => null) : null);
+    const ctx = () => ({ biz: me.display_name, link: linkFor(me.handle), loc: me.location, map: mapsFor(me), name: "Sara", flow: false,
+      home: DEMO ? homeUrl(tok) : linkFor(me.handle), bookUrl: (o) => bookUrl(me.handle, { ...(DEMO ? { k: tok } : {}), ...o }), passUrl: (id) => passLink(id),
       services: svcs(), today, addDays, weekdayOf,
       dayName: (k) => fmtDate(keyToUtc(k, 720, tz), tz, { weekday: "long", day: "numeric", month: "short" }),
       hour: (iso) => partsInTz(new Date(iso), tz).h, time: (iso) => fmtTime(iso, tz), money: (n) => money(n, me.currency), slotsFor,
       openDays: async () => { const out = []; for (let i = 0; i <= 31; i++) { const k = addDays(today, i); if ((await slotsFor(k)).length) out.push(k); } return out; },
-      book: async (s) => { fake = { id: `test|${s.service_id}|${s.starts_at}`, service_id: s.service_id, service_name: s.service_name, starts_at: s.starts_at, day: s.day, price: Number(s.price) || 0 };
+      usual: async () => { const h = await home(); const b = h && h.past.find((x) => x.service_id === h.usual); return b ? { service_id: b.service_id, starts_at: b.starts_at, day: dayKeyIn(b.starts_at) } : null; },
+      book: async (s) => { busy31 = null;
+        if (DEMO) { const held = prepay(Number(s.price) || 0), r = held ? await api.hold(me.handle, s.service_id, new Date(s.starts_at), "Sara (test)", TEST, 1) : await api.book(me.handle, s.service_id, new Date(s.starts_at), "Sara (test)", TEST, 1);
+          const b = (await api.getPass(r.booking_id)) || {}; return { id: r.booking_id, pass: passLink(r.booking_id), held, deposit: b.deposit || 0 }; }
+        fake = { id: `test|${s.service_id}|${s.starts_at}`, service_id: s.service_id, service_name: s.service_name, starts_at: s.starts_at, day: s.day, price: Number(s.price) || 0 };
         return { id: fake.id, pass: "(test booking)", held: prepay(fake.price), deposit: depositFor(me, fake.price) }; },
-      bookingInfo: async (id) => (fake && fake.id === id ? info() : null),
-      upcoming: async () => fake && { id: fake.id, service_id: fake.service_id, service_name: fake.service_name, starts_at: fake.starts_at, day: fake.day },
+      bookingInfo: async (id) => { if (!DEMO) return fake && fake.id === id ? info() : null;
+        const b = await api.getPass(id).catch(() => null); return b ? { service_name: b.service.name, starts_at: b.starts_at, day: dayKeyIn(b.starts_at), held: b.status === "held", deposit: b.deposit, pass: passLink(id) } : null; },
+      upcoming: async () => { if (DEMO) { const h = await home(), b = h && h.upcoming[0]; return b ? { id: b.id, service_id: null, service_name: b.service_name, starts_at: b.starts_at, day: dayKeyIn(b.starts_at) } : null; }
+        return fake && { id: fake.id, service_id: fake.service_id, service_name: fake.service_name, starts_at: fake.starts_at, day: fake.day }; },
       move: async (id, s) => { fake = { ...fake, starts_at: s.starts_at, day: s.day }; return { pass: "(test booking)" }; },
       cancel: async () => { fake = null; }, optIn: async () => {} });
+    const dayKeyIn = (iso) => { const x = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso)); return x; };
     const ph = waPhone({ title: me.display_name, sub: "Business account", start: "Hi",
-      note: "🔒 Test chat — this is exactly what your customers see on WhatsApp. Uses your real hours; nothing is booked.",
+      note: DEMO ? "🔒 Test chat — exactly what your customers see on WhatsApp. Bookings here go into your demo as “Sara (test)”." : "🔒 Test chat — exactly what your customers see on WhatsApp. Uses your real hours; nothing is booked.",
       chips: ["Free tomorrow evening?", "Prices?", "Where are you?", "I want to cancel", "متاح بكرة مساء؟", "कल शाम खाली है?"],
       ask: async (text) => { const r = await slotBrain(ctx(), text, state); state = r.state; return r; },
+      // After the customer books on the page, WhatsApp brings the confirmation back into the chat.
+      onWebOpen: async () => { const h = await home(); return new Set(((h && h.upcoming) || []).map((b) => b.id)); },
+      onWebClose: async (before) => { busy31 = null; const h = await home(); const nb = ((h && h.upcoming) || []).find((b) => !before || !before.has(b.id));
+        if (!nb) return null; const r = await slotBrain(ctx(), "@done:" + nb.id, state); state = r.state; return { ...r, ui: r.ui ? { ...r.ui, button: r.ui.button } : r.ui }; },
       flow: async (req) => slotFlow(ctx(), { ...req, lang: (state && state.lang) || "en" }) });
     api.waAccount().catch(() => null).then((acc) => { if (!ph.foot.isConnected) return; ph.foot.innerHTML = waCard(acc, { compact: true });
       const c = ph.foot.querySelector("#wacard"); if (c) c.onclick = () => { if (acc && acc.status === "active") return toast("Live on " + (acc.display_phone || "your number") + " ✓"); ph.close(); waSheet(me, { onDone: () => draw() }); }; });
@@ -3009,6 +3246,9 @@ async function renderDashboard(me) {
         <p class="tiny faint">Off-peak slots show a “${b.mult}× points” badge on your booking page — the nicest way to fill quiet hours without discounting.</p>`,
       stamps: () => `${num("b_every", "Visits to fill the card", b.every, 'min="2" max="20"')}<label class="f"><span>Reward</span><input class="input" id="b_rw" value="${esc(b.reward)}" maxlength="60"></label>`,
       referral: () => `${num("b_give", "Points for the new friend", b.give, 'min="0"')}${num("b_get", "Points for the member who invited", b.get, 'min="0"')}<p class="tiny faint">Members share their invite from their card. Add the points with one tap when the friend visits.</p>`,
+      gifts: () => `<label class="f"><span>Amounts customers can choose</span><input class="input" id="b_amts" inputmode="decimal" value="${esc((b.amounts || []).join(", "))}"></label>
+        <p class="tiny faint">A “Gift card” button appears on your booking page. Buyers pay you directly; tap “Paid” here and the card goes live. The receiver adds it to their wallet and spends it at the desk.</p>
+        <div class="onb-q">Recent gift cards</div><div class="stack gifts-admin" id="gadm"><p class="tiny faint">Loading…</p></div>`,
       birthday: () => `${num("b_pts", "Birthday points", b.pts, 'min="0"')}<p class="tiny faint">Autopilot reminds you a week before; add the gift from their member card.</p>`,
       circle: () => `<p class="muted">Slot Circle links neighbourhood businesses into one economy: points earned at a salon can be spent at the café or the yoga studio next door. Each business keeps its own club; Slot settles between partners.</p>
         <p class="tiny faint">You're on the early list. Partners near you appear here as they join.</p>`,
@@ -3027,6 +3267,12 @@ async function renderDashboard(me) {
     };
     const s = sheet(`<div class="row between"><h3>${B[1]} ${B[2]}</h3><button class="jtog" id="bon" aria-label="On or off"><em class="tog ${b.on ? "on" : ""}"></em></button></div><p class="small muted">${B[3]}</p><div id="bf" class="stack">${forms[k]()}</div><button class="liquid-btn block" id="bsave"><span>Save</span></button>`, { onClose: () => draw() });
     const el = s.el, rows = () => [...el.querySelectorAll(".ed")];
+    if (k === "gifts") { const paint = async () => { const box = el.querySelector("#gadm"); if (!box) return; const list = (await api.gifts().catch(() => [])).slice(0, 12);
+        box.innerHTML = list.length ? list.map((g) => `<div class="h-row"><span><b>${money(g.amount, g.currency || me.currency)} · ${esc(g.to_name)}</b><small>${esc(g.code)} · from ${esc(g.buyer_name)} · ${esc({ pending: "waiting for payment", active: "paid · not used yet", redeemed: "used", void: "cancelled" }[g.status] || g.status)}</small></span>
+          ${g.status === "pending" ? `<button class="btn xs" data-gp="${g.id}">Paid</button><button class="btn xs ghost" data-gv="${g.id}">✕</button>` : ""}</div>`).join("") : `<p class="tiny faint">None yet. Share your booking page — the gift button is on it.</p>`;
+        box.querySelectorAll("[data-gp]").forEach((x) => x.onclick = async () => { await api.setGift(x.dataset.gp, "active").catch((e) => toast(errMsg(e))); toast("Gift card is live ✓"); paint(); });
+        box.querySelectorAll("[data-gv]").forEach((x) => x.onclick = async () => { await api.setGift(x.dataset.gv, "void").catch((e) => toast(errMsg(e))); paint(); }); };
+      paint(); }
     const collect = () => {
       const v = (id) => el.querySelector("#" + id) && Number(el.querySelector("#" + id).value);
       if (k === "points") { b.rate = Math.max(0, Math.min(100, v("b_rate") || 0)); b.welcome = Math.max(0, v("b_wel") || 0); }
@@ -3034,6 +3280,7 @@ async function renderDashboard(me) {
       if (k === "stamps") { b.every = Math.max(2, Math.min(20, v("b_every") || 6)); b.reward = el.querySelector("#b_rw").value.trim() || "Free visit"; }
       if (k === "referral") { b.give = Math.max(0, v("b_give") || 0); b.get = Math.max(0, v("b_get") || 0); }
       if (k === "birthday") b.pts = Math.max(0, v("b_pts") || 0);
+      if (k === "gifts") b.amounts = el.querySelector("#b_amts").value.split(/[,\s]+/).map(Number).filter((x) => x > 0 && x <= 100000).slice(0, 4);
       const f = (r, n) => r.querySelector(`[data-f=${n}]`).value;
       if (k === "tiers") b.list = rows().map((r, i) => ({ id: "t" + i, name: f(r, "name").trim() || `Tier ${i + 1}`, min: i ? Math.max(1, Number(f(r, "min")) || 0) : 0, perks: f(r, "perks").split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 6) })).sort((a, z) => a.min - z.min);
       if (k === "rewards") b.list = rows().map((r, i) => ({ id: b.list[i] && b.list[i].id || "r" + Date.now() + i, icon: f(r, "icon").trim().slice(0, 4) || "🎁", title: f(r, "title").trim() || "Reward", cost: Math.max(1, Number(f(r, "cost")) || 100) }));
