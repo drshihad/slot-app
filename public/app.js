@@ -213,7 +213,28 @@ const linkFor = (h) => HASH ? `${base()}#${h}` : `${origin}/${h}`;
 const API_URL = (CFG.supabaseUrl || "https://dsppfznvcvvqucbgegfi.supabase.co") + "/functions/v1/slot-api";
 // Payments: what the business asks for when someone books online.
 const payPolicy = (p) => p.pay_policy || (p.payment_mode === "link" ? "full" : "venue");
-const depositFor = (p, amount) => { const a = Number(amount) || 0, pol = payPolicy(p); if (a <= 0 || pol === "venue") return 0; if (pol === "full") return a; return Math.min(a, Math.max(1, Math.round(a * (p.deposit_pct || 20)) / 100)); };
+// ---------- payment rules (mirrors _pay_rule / _due_now in the database) ----------
+// options: visit = at the visit · deposit = part now · full = all now (optional saving) · after = receipt after the session.
+// Reserved for card payments: card = card kept on file (charged only on a no-show) · plan = instalments · split = shared between players.
+const PAY_OPTS = {
+  visit: { i: "🏠", t: "Pay at the visit", s: "Nothing to pay now" },
+  deposit: { i: "🔒", t: "Deposit now", s: "The rest at your visit" },
+  full: { i: "⚡", t: "Pay now", s: "All done before you arrive" },
+  after: { i: "🧾", t: "Pay after", s: "A receipt and pay link after your session" },
+};
+const ruleFromPolicy = (p) => p.pay_policy === "full" ? { options: ["full"] } : p.pay_policy === "deposit" ? { options: ["deposit"], deposit: { type: "pct", value: p.deposit_pct || 20 } } : { options: ["visit"] };
+const payRule = (p, svc) => { const r = (svc && svc.pay_rules) || (p && p.pay_rules) || ruleFromPolicy(p || {});
+  const options = (Array.isArray(r.options) ? r.options : []).filter((o) => PAY_OPTS[o]);
+  return { options: options.length ? options : ["visit"], deposit: r.deposit && r.deposit.value ? { type: r.deposit.type === "fixed" ? "fixed" : "pct", value: Number(r.deposit.value) } : { type: "pct", value: (p && p.deposit_pct) || 20 },
+    full_discount_pct: Math.max(0, Math.min(50, Number(r.full_discount_pct) || 0)) }; };
+// What clients can actually choose today: upfront options wait until the business can take money online.
+const liveRule = (p, svc) => { const r = payRule(p, svc); if (p && p.payment_mode !== "link") { r.options = r.options.filter((o) => o !== "full" && o !== "deposit"); if (!r.options.length) r.options = ["visit"]; } return r; };
+const priceFor = (rule, opt, amount) => opt === "full" && rule.full_discount_pct > 0 && amount > 0 ? Math.round(amount * (100 - rule.full_discount_pct)) / 100 : amount;
+const dueNow = (rule, opt, amount) => { const a = Number(amount) || 0; if (a <= 0) return 0; if (opt === "full") return a;
+  if (opt === "deposit") return Math.min(a, Math.max(1, rule.deposit.type === "fixed" ? rule.deposit.value : Math.round(a * rule.deposit.value) / 100)); return 0; };
+// The older single setting, kept in step with the first option for everything that still reads it.
+const policyOf = (rule) => ({ pay_policy: rule.options[0] === "full" ? "full" : rule.options[0] === "deposit" ? "deposit" : "venue", deposit_pct: rule.deposit.type === "pct" ? Math.round(rule.deposit.value) : 20 });
+const depositFor = (p, amount, svc, opt) => { const r = liveRule(p, svc); return dueNow(r, opt || r.options[0], amount); };
 const leftToPay = (b) => Math.max(0, (Number(b.amount) || 0) - (Number(b.prepaid) || 0));
 const GW_NOTE = { stripe: "Apple Pay · Google Pay · cards", razorpay: "UPI · cards · netbanking", upi: "Any UPI app", link: "Secure payment page", demo: "Demo — no real money moves" };
 const refLink = (h, ref) => HASH ? linkFor(h) : `${origin}/${h}?ref=${ref}`;
@@ -673,8 +694,9 @@ const api = DEMO ? {
   async rooms() { return (DemoStore.load().resources || []).filter((x) => x.active !== false); },
   async saveRoom(x) { const s = DemoStore.load(); s.resources = s.resources || []; if (x.id) Object.assign(s.resources.find((r) => r.id === x.id), x); else s.resources.push({ ...x, id: "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), active: true }); DemoStore.save(s); },
   async removeRoom(id) { const s = DemoStore.load(), r = (s.resources || []).find((x) => x.id === id); if (r) r.active = false; DemoStore.save(s); },
-  async book(h, serviceId, start, name, phone, seats = 1, staffId = null) {
-    const s = DemoStore.load(), svc = s.services.find((x) => x.id === serviceId), p = s.provider;
+  async book(h, serviceId, start, name, phone, seats = 1, staffId = null, payOpt = null) {
+    const s = DemoStore.load(), svc = s.services.find((x) => x.id === serviceId), p = s.provider, rule = liveRule(p, svc);
+    const opt = payOpt && rule.options.includes(payOpt) ? payOpt : rule.options[0];
     if ((name || "").trim().length < 2) throw new Error("name_required");
     if (digits(phone).length < 8) throw new Error("phone_required");
     seats = svc.capacity > 1 ? Math.max(1, Math.min(seats, 50)) : 1;
@@ -688,15 +710,16 @@ const api = DEMO ? {
       pass.credits_used++;
     }
     const b = { id:"b" + Date.now(), provider_id:p.id, service_id:svc.id, pass_id: pass && pass.id, client_name:name.trim(), client_phone:digits(phone), seats, exclusive: svc.capacity === 1,
-      starts_at:start.toISOString(), ends_at:end.toISOString(), status:"confirmed", amount, list_price:list, paid:false, channel:CHANNEL, created_at:new Date().toISOString(), staff_id: who };
+      starts_at:start.toISOString(), ends_at:end.toISOString(), status:"confirmed", amount: priceFor(rule, opt, amount), list_price:list, paid:false, channel:CHANNEL, created_at:new Date().toISOString(), staff_id: who, pay_option: opt };
+    amount = b.amount;
     s.bookings.push(b); DemoStore.save(s);
     return { booking_id:b.id, starts_at:b.starts_at, ends_at:b.ends_at, amount, list_price:list, discount_pct:pr.pct, currency:p.currency, new_pass:newPass, seats, credits_left: pass ? pass.credits_total - pass.credits_used : null };
   },
-  async hold(h, serviceId, start, name, phone, seats = 1, staffId = null) {
-    const r = await this.book(h, serviceId, start, name, phone, seats, staffId);
+  async hold(h, serviceId, start, name, phone, seats = 1, staffId = null, payOpt = null) {
+    const r = await this.book(h, serviceId, start, name, phone, seats, staffId, payOpt);
     const s = DemoStore.load(), b = s.bookings.find((x) => x.id === r.booking_id);
     b.status = "held"; b.hold_expires_at = new Date(Date.now() + 15 * 60000).toISOString();
-    b.deposit = depositFor(s.provider, b.amount); b.prepaid = 0; b.payment_status = b.deposit > 0 ? "pending" : "none"; DemoStore.save(s);
+    b.deposit = depositFor(s.provider, b.amount, s.services.find((x) => x.id === b.service_id), b.pay_option); b.prepaid = 0; b.payment_status = b.deposit > 0 ? "pending" : "none"; DemoStore.save(s);
     return { ...r, status: "held", hold_expires_at: b.hold_expires_at };
   },
   async confirm(id) {
@@ -806,7 +829,7 @@ const api = DEMO ? {
     const map = {};
     services.forEach((x, i) => { const ex = x.id && s.services.find((y) => y.id === x.id);
       const row = { name:x.name, duration_min:x.duration_min, price:x.price, sessions:x.sessions, mode:x.mode, meet_url:x.meet_url || "", kind:x.kind || "appointment", capacity:x.capacity || 1,
-        lastminute_pct:x.lastminute_pct || 0, lastminute_hours:x.lastminute_hours || 3, sort:i, active:true, days: svcDays(x.days) };
+        lastminute_pct:x.lastminute_pct || 0, lastminute_hours:x.lastminute_hours || 3, sort:i, active:true, days: svcDays(x.days), pay_rules: x.pay_rules || null };
       if (ex) { Object.assign(ex, row); map[x.key] = ex.id; } else { const id = "s" + Date.now() + i; s.services.push({ ...row, id, provider_id:s.provider.id }); map[x.key] = id; } });
     s.hours = hours.map((h) => ({ weekday:h.weekday, start_time:h.start_time, end_time:h.end_time, service_id: h.svc ? map[h.svc] || null : null }));
     DemoStore.save(s);
@@ -844,8 +867,8 @@ const api = DEMO ? {
   async hours(pid) { const { data, error } = await sb.from("availability").select("weekday,start_time,end_time,service_id").eq("provider_id", pid).is("staff_id", null); if (error) throw error;
     return data.map((h) => ({ ...h, start_time:h.start_time.slice(0, 5), end_time:h.end_time.slice(0, 5) })); },
   async busy(h, from, to) { const { data, error } = await sb.rpc("get_occupancy", { p_handle:h, p_from:from.toISOString(), p_to:to.toISOString() }); if (error) throw error; return data; },
-  async book(h, serviceId, start, name, phone, seats = 1, staffId = null) { const { data, error } = await sb.rpc("book_slot", { p_handle:h, p_service_id:serviceId, p_starts_at:start.toISOString(), p_client_name:name, p_client_phone:phone, p_channel:CHANNEL, p_seats:seats, p_staff_id:staffId }); if (error) throw error; return data; },
-  async hold(h, serviceId, start, name, phone, seats = 1, staffId = null) { const { data, error } = await sb.rpc("hold_slot", { p_handle:h, p_service_id:serviceId, p_starts_at:start.toISOString(), p_client_name:name, p_client_phone:phone, p_channel:CHANNEL, p_seats:seats, p_hold_minutes:15, p_confirm:false, p_staff_id:staffId }); if (error) throw error; return data; },
+  async book(h, serviceId, start, name, phone, seats = 1, staffId = null, payOpt = null) { const { data, error } = await sb.rpc("book_slot", { p_handle:h, p_service_id:serviceId, p_starts_at:start.toISOString(), p_client_name:name, p_client_phone:phone, p_channel:CHANNEL, p_seats:seats, p_staff_id:staffId, p_pay:payOpt }); if (error) throw error; return data; },
+  async hold(h, serviceId, start, name, phone, seats = 1, staffId = null, payOpt = null) { const { data, error } = await sb.rpc("hold_slot", { p_handle:h, p_service_id:serviceId, p_starts_at:start.toISOString(), p_client_name:name, p_client_phone:phone, p_channel:CHANNEL, p_seats:seats, p_hold_minutes:15, p_confirm:false, p_staff_id:staffId, p_pay:payOpt }); if (error) throw error; return data; },
   async team(h) { const { data, error } = await sb.rpc("get_team", { p_handle: h }); if (error) throw error; return data || []; },
   async staffAll() { const s = await this.session(), pid = pidOf(s);
     const [{ data: list, error }, { data: hrs }] = await Promise.all([sb.from("staff").select("*").eq("provider_id", pid).eq("active", true).order("sort"), sb.from("availability").select("staff_id,weekday,start_time,end_time").eq("provider_id", pid)]);
@@ -931,7 +954,7 @@ const api = DEMO ? {
     const map = {};
     for (const [i, x] of services.entries()) {
       const row = { provider_id:uid, name:x.name, duration_min:x.duration_min, price:x.price, sessions:x.sessions, mode:x.mode || "venue", meet_url:x.meet_url || null,
-        kind:x.kind || "appointment", capacity:x.capacity || 1, lastminute_pct:x.lastminute_pct || 0, lastminute_hours:x.lastminute_hours || 3, sort:i, active:true, days: svcDays(x.days) };
+        kind:x.kind || "appointment", capacity:x.capacity || 1, lastminute_pct:x.lastminute_pct || 0, lastminute_hours:x.lastminute_hours || 3, sort:i, active:true, days: svcDays(x.days), pay_rules: x.pay_rules || null };
       if (x.id) { const { error } = await sb.from("services").update(row).eq("id", x.id); if (error) throw error; map[x.key] = x.id; }
       else { const { data, error } = await sb.from("services").insert(row).select("id").single(); if (error) throw error; map[x.key] = data.id; }
     }
@@ -1044,17 +1067,27 @@ async function renderStorefront(handle) {
   const track = (ev) => api.track(handle, fsid, fch, ev, performance.now() - ft0).catch(() => {});
   track("view");
 
+  const rule = () => liveRule(p, st.svc);
+  const optNow = () => { const r = rule(); return st.pay && r.options.includes(st.pay) ? st.pay : r.options[0]; };
+  const baseTotal = () => st.svc.sessions > 1 ? st.svc.price : priceAt(st.svc, st.slot.start).price * st.seats;
   const ctaText = () => {
-    const pr = priceAt(st.svc, st.slot.start), total = st.svc.sessions > 1 ? st.svc.price : pr.price * st.seats;
-    const dep = depositFor(p, total), pol = payPolicy(p);
+    const pr = priceAt(st.svc, st.slot.start), r = rule(), opt = optNow(), total = priceFor(r, opt, baseTotal());
+    const dep = dueNow(r, opt, total), pol = opt === "full" ? "full" : opt === "deposit" ? "deposit" : "venue";
     const who = st.staff && team.find((m) => m.id === st.staff);
     return `${t("Lock {when}", { when: `${esc(fmtDate(st.slot.start, tz, { weekday:"short" }))} ${esc(fmtTime(st.slot.start, tz))}` })}${who ? ` · ${esc(firstName(who.name))}` : ""}${st.seats > 1 ? ` · ${st.seats} ${t("Seats").toLowerCase()}` : ""}${total ? (pol === "full" ? " " + t("& pay {x}", { x: money(total, p.currency) }) : pol === "deposit" ? ` · ${t("{x} deposit", { x: money(dep, p.currency) })}` : " · " + money(total, p.currency)) : ""}${pr.pct && st.svc.sessions === 1 ? ` (−${pr.pct}%)` : ""}`;
   };
-  const payNote = () => { if (!st.svc.price) return ""; const pol = payPolicy(p), total = st.svc.sessions > 1 ? st.svc.price : priceAt(st.svc, st.slot.start).price * st.seats, dep = depositFor(p, total);
+  const payNote = () => { if (!st.svc.price) return ""; const r = rule(), opt = optNow(), total = priceFor(r, opt, baseTotal()), dep = dueNow(r, opt, total), pol = opt === "full" ? "full" : opt === "deposit" ? "deposit" : opt;
+    if (pol === "after") return t("No payment now — you'll get a receipt and a pay link after your session.");
     const ns = p.noshow_fee_pct ? t(" Missed visits are charged {p}% of the price.", { p: p.noshow_fee_pct }) : "";
     if (pol === "full") return t("You'll pay securely right after locking your slot. Cancel up to {h} h before for a refund.", { h: p.cutoff_hours ?? 4 }) + ns;
     if (pol === "deposit") return t("{dep} deposit now to hold it, {rest} at your visit. The deposit is kept if you don't show up.", { dep: money(dep, p.currency), rest: money(total - dep, p.currency) }) + ns;
     return t("Pay at your appointment.") + ns; };
+  // More than one way to pay: let the client choose, showing what's due now for each.
+  const payChoice = () => { const r = rule(), base = baseTotal(); if (r.options.length < 2 || base <= 0) return "";
+    return `<div class="paychoice" role="radiogroup" aria-label="${esc(t("How would you like to pay?"))}"><span class="small" style="font-weight:600">${t("How would you like to pay?")}</span>
+      ${r.options.map((o) => { const amt = priceFor(r, o, base), due = dueNow(r, o, amt), on = optNow() === o;
+        return `<button type="button" class="pc ${on ? "on" : ""}" data-pay="${o}" role="radio" aria-checked="${on}"><i>${PAY_OPTS[o].i}</i><span><b>${t(PAY_OPTS[o].t)}${o === "full" && r.full_discount_pct ? ` <em class="save">${t("save {p}%", { p: r.full_discount_pct })}</em>` : ""}</b>
+          <small>${o === "deposit" ? t("{x} now · {y} at your visit", { x: money(due, p.currency), y: money(amt - due, p.currency) }) : o === "full" ? t("{x} now", { x: money(amt, p.currency) }) + (amt < base ? ` <s>${money(base, p.currency)}</s>` : "") : t(PAY_OPTS[o].s)}</small></span><span class="pc-dot"></span></button>`; }).join("")}</div>`; };
   const draw = () => {
     const all = slotsOn(st.day), parts = ["morning","afternoon","evening"].filter((x) => all.some((s) => daypart(s.mins) === x));
     if (st.part !== "all" && !parts.includes(st.part)) st.part = "all";
@@ -1120,8 +1153,9 @@ async function renderStorefront(handle) {
           <small class="tiny faint">${t("Your booking pass & receipt arrive here")}</small></label>`}
         ${isVisit(st.svc) ? `<label class="f"><span>${esc(t("Where should {name} come?", { name: firstName(p.display_name) }))}</span><textarea class="input addr" id="addr" rows="2" autocomplete="street-address" placeholder="${esc(t("Building, flat / villa no., area · gate code"))}">${esc(savedAddr(handle))}</textarea></label>
         <button type="button" class="link small" id="geo">📍 ${esc(t("Use my current location"))}</button>` : ""}
+        ${payChoice()}
         <label class="row small consent" style="gap:8px"><input type="checkbox" id="optin"> ${esc(t("Send me offers & reminders on WhatsApp"))}</label>
-        <p class="tiny faint">${st.svc.sessions > 1 ? `Already hold a pass for this? One credit is used — nothing more to pay. ` : ""}${payNote()}</p>
+        <p class="tiny faint">${st.svc.sessions > 1 ? `Already hold a pass for this? One credit is used — nothing more to pay. ` : ""}<span id="paynote">${payNote()}</span></p>
       </section>
       <div class="sticky-cta"><div class="swipe-cta" id="confirm" role="button" tabindex="0" aria-label="${esc(t("Swipe to book"))}"><span class="sw-fill"></span><span class="sw-label">${ctaText()}</span><span class="sw-knob" aria-hidden="true">→</span></div><small class="sw-hint">${esc(t("Swipe to book"))}</small></div>` : ""}
       ` : `<div class="card empty">${esc(p.display_name)} hasn't added any services yet.</div>`}
@@ -1169,6 +1203,9 @@ async function renderStorefront(handle) {
             ${p.whatsapp ? `<a class="btn block wa" target="_blank" rel="noopener" href="${waLink(p.whatsapp, `Hi! I'm here for my ${when} booking 👋`)}">${esc(t("Tell {name} I'm here", { name: firstName(p.display_name) }))}</a>` : ""}
             <a class="btn block ghost" href="${HASH ? "#p-" + r.booking_id : "/p/" + r.booking_id}" data-nav>${esc(t("Open my pass"))}</a>`; }
         catch (e) { toast(errMsg(e)); } }; };
+    $app.querySelectorAll("[data-pay]").forEach((b) => b.onclick = () => { st.pay = b.dataset.pay;
+      $app.querySelectorAll("[data-pay]").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b); });
+      const lb = document.querySelector("#confirm .sw-label"); if (lb) lb.innerHTML = ctaText(); const pn = document.getElementById("paynote"); if (pn) pn.innerHTML = payNote(); });
     const geo = document.getElementById("geo"); if (geo) geo.onclick = () => {
       if (!navigator.geolocation) return toast(t("Type the address instead — location isn't available here."));
       geo.textContent = t("Finding you…");
@@ -1186,8 +1223,8 @@ async function renderStorefront(handle) {
       const addr = isVisit(st.svc) ? (document.getElementById("addr") || {}).value.trim() : "";
       if (isVisit(st.svc) && addr.length < 6) { sw.reset(); document.getElementById("addr").focus(); return toast(t("Add the address so {name} knows where to come.", { name: firstName(p.display_name) })); }
       c.classList.add("busy"); c.querySelector(".sw-label").textContent = t("Locking your slot…");
-      try { const prepay = payPolicy(p) !== "venue" && st.svc.price > 0;
-        const res = prepay ? await api.hold(handle, st.svc.id, st.slot.start, name, phone, st.seats, st.staff) : await api.book(handle, st.svc.id, st.slot.start, name, phone, st.seats, st.staff);
+      try { const opt = optNow(), prepay = dueNow(rule(), opt, priceFor(rule(), opt, baseTotal())) > 0;
+        const res = prepay ? await api.hold(handle, st.svc.id, st.slot.start, name, phone, st.seats, st.staff, opt) : await api.book(handle, st.svc.id, st.slot.start, name, phone, st.seats, st.staff, opt);
         saveContact(name, phone);
         if (addr) { saveAddr(handle, addr); await api.setPlace(res.booking_id, addr).catch(() => {}); }
         if (document.getElementById("optin") && document.getElementById("optin").checked) api.joinList(handle, name, phone, "booking").catch(() => {});
@@ -1409,7 +1446,7 @@ async function renderPass(id) {
       ${pass.status === "confirmed" && +start > Date.now() ? `<button class="btn sm ghost" id="eaddr">${pass.address ? t("Edit") : t("Add")}</button>` : ""}</div>` : ""}
     ${ps === "verify" ? `<div class="paynote">💸 ${t("{name} is checking your payment. Your slot is confirmed.", { name: esc(firstName(p.display_name)) })}</div>` : ""}
     ${ps === "refund_due" ? `<div class="paynote rose">Your payment arrived just after the time was taken. ${esc(firstName(p.display_name))} will refund you — or message them to pick another time.</div>` : ""}
-    ${pass.status === "confirmed" && rest > 0 && !pass.paid && ps !== "verify" && payPolicy(p) !== "venue" ? `<button class="btn block liquid-btn" id="paynow"><span>${t("Pay {x} now", { x: money(rest, p.currency) })}</span></button><button class="btn block ghost" id="paidnow" hidden>${t("I've paid")}</button>` : ""}
+    ${pass.status === "confirmed" && rest > 0 && !pass.paid && ps !== "verify" && liveRule(p, svc).options.some((o) => o === "full" || o === "deposit") ? `<button class="btn block liquid-btn" id="paynow"><span>${t("Pay {x} now", { x: money(rest, p.currency) })}</span></button><button class="btn block ghost" id="paidnow" hidden>${t("I've paid")}</button>` : ""}
     ${pass.status === "confirmed" ? `
     <div class="pass-actions">
       <a class="qa" target="_blank" rel="noopener" href="${gcalLink({ title:`${svc.name} with ${p.display_name}`, start, end, details:`Slot Pass: ${link}`, location: svc.mode === "online" ? svc.meet_url || "" : p.location || "" })}"><i>📅</i>${t("Add to calendar")}</a>
@@ -1507,7 +1544,7 @@ async function renderCheckout(id, pass) {
           <a class="btn sm ghost" href="${esc(openOutside(location.href))}">${t(IS_IOS ? "Open in Safari" : "Open in Chrome")}</a>
           <button class="link tiny" id="cplink">${t("Or copy the link")}</button></div>` : ""}
         <button class="btn block ghost" id="paid" hidden>${t("I've paid — confirm my slot")}</button>
-        ${payPolicy(p) === "deposit" ? `<p class="tiny faint" style="text-align:center">The deposit comes off your total. It's kept if you miss the visit${p.noshow_fee_pct ? ` (missed visits: ${p.noshow_fee_pct}% of the price)` : ""}.</p>` : ""}
+        ${Number(pass.deposit) > 0 && Number(pass.deposit) < Number(pass.amount) ? `<p class="tiny faint" style="text-align:center">The deposit comes off your total. It's kept if you miss the visit${p.noshow_fee_pct ? ` (missed visits: ${p.noshow_fee_pct}% of the price)` : ""}.</p>` : ""}
         <button class="link small" id="rel" style="display:block;margin:0 auto">${t("Cancel and release this time")}</button>
       </div>`}
     ${VIRAL}

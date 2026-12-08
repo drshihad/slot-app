@@ -501,6 +501,8 @@ function renderOnboarding() {
   let draft = null, text = "", step = 1, how = "", dir = 1, handleTouched = false;
   // The playbook: the chosen business template, its bricks (on/off) and its checklist.
   const PBK = window.SlotPlaybooks; let pb = null, bricks = {}, todos = {};
+  // How clients can pay: from the template (and its deposit/prepay bricks) until the owner changes it.
+  const onbRule = () => { if (!prov.pay_rules || !prov._payTouched && !prov._payInit) { prov.pay_rules = pb ? ruleFromTemplate(pb.o, bricks) : { options: ["visit"], deposit: { type: "pct", value: 20 }, full_discount_pct: 0 }; prov._payInit = true; } return prov.pay_rules; };
   // Who takes bookings: just the owner, or a team (each person gets their own calendar).
   const TEAMY = /salon|barber|spa|dent|gp|clinic|physio|derma|nail|lash|brow|massage|gym|football|academy|swim|martial|tuition|school|vet|groom|car|studio/;
   let crew = { on: false, names: ["", ""] };
@@ -515,7 +517,7 @@ function renderOnboarding() {
     $app.querySelectorAll("[data-crewx]").forEach((b) => b.onclick = () => { readInv(); crew.names.splice(+b.dataset.crewx, 1); draw(); });
     const ca = document.getElementById("crewadd"); if (ca) ca.onclick = () => { readInv(); crew.names.push(""); draw(); };
   };
-  const choosePlaybook = (id) => { pb = PBK.byId(id); if (!pb) return; const o = pb.o; crew.on = TEAMY.test(pb.id);
+  const choosePlaybook = (id) => { pb = PBK.byId(id); if (!pb) return; const o = pb.o; crew.on = TEAMY.test(pb.id); prov._payInit = false; prov._payTouched = false;
     prov.skin = pb.skin; prov.cutoff_hours = o.cut ?? 4; prov.travel_min = o.trv ?? (pb.svcs.includes("|home") ? 20 : 0);
     bricks = { reminders: true, cutoff: true, deposit: typeof o.dep === "number" && o.dep > 0, prepay: o.dep === "full", noshow: !!o.ns, buffer: !!o.buf, trial: !!o.trial,
       pack: pb.svcs.split(";").some((x) => +(x.split("|")[4] || 1) > 1), club: !!o.club, rebook: !!o.rebook, thanks: true, winback: !!o.rebook, birthday: !!o.club, gifts: !!o.gifts };
@@ -703,10 +705,8 @@ function renderOnboarding() {
       <h1 class="onb-h">Get paid your way</h1>
       <p class="onb-sub">${c.flag} In ${esc(c.name.replace("United Arab Emirates", "the UAE").replace("United Kingdom", "the UK").replace("United States", "the US"))}, your clients pay with:</p>
       <div class="paychips">${c.pays.map((p) => `<span>${esc(p)}</span>`).join("")}</div>
-      <div class="onb-q">When do clients pay?</div>
-      <div class="seg"><button data-pp="venue" class="${prov.pay_policy === "venue" ? "on" : ""}">At the visit</button><button data-pp="deposit" class="${prov.pay_policy === "deposit" ? "on" : ""}">Deposit</button><button data-pp="full" class="${prov.pay_policy === "full" ? "on" : ""}">In full</button></div>
-      ${prov.pay_policy === "deposit" ? `<div class="chips">${[10, 20, 30, 50].map((x) => `<button class="chipb ${prov.deposit_pct === x ? "on" : ""}" data-dp="${x}">${x}% deposit</button>`).join("")}</div>` : ""}
-      <p class="tiny faint">${prov.pay_policy === "venue" ? "Clients pay when they arrive. You can still take cards and UPI at the desk." : "Paying upfront is the strongest protection against no-shows. Deposits are kept automatically if someone doesn't come."}</p>
+      <div class="onb-q">How can clients pay?</div>
+      ${payRulesHtml(onbRule(), prov.currency)}
       <div class="onb-q">Connect how you receive money</div>
       <div class="gwlist">${list.map((g) => { const G = GATEWAYS[g], a = accounts[g];
         return `<button class="gwrow ${a && a.status === "active" ? "on" : ""}" data-gwc="${g}"><span class="gwlogo" style="background:${G.hue};color:${G.ink || "#fff"}">${esc(G.logo)}</span>
@@ -719,9 +719,8 @@ function renderOnboarding() {
         <div class="pack-r"><span>🔐 ${esc(packFor(prov.country).law)}</span><small>Consent, export and deletion built in</small></div>
         ${packFor(prov.country).einv ? `<div class="pack-r"><span>📄 ${esc(packFor(prov.country).einv)}</span><small>Add your tax number in Setup</small></div>` : ""}
         <div class="pack-r"><span>🤝 ${esc(packFor(prov.country).rails)}</span><small>Local payment partners</small></div></div>`,
-      { cta: anyActive || prov.pay_policy === "venue" ? "Continue" : "Continue — connect later", secondary: "" });
-    $app.querySelectorAll("[data-pp]").forEach((b) => b.onclick = () => { prov.pay_policy = b.dataset.pp; draw(); });
-    $app.querySelectorAll("[data-dp]").forEach((b) => b.onclick = () => { prov.deposit_pct = +b.dataset.dp; draw(); });
+      { cta: anyActive || !onbRule().options.some((o) => o === "full" || o === "deposit") ? "Continue" : "Continue — connect later", secondary: "" });
+    bindPayRules($app.querySelector(".prules"), onbRule(), () => { prov._payTouched = true; draw(); });
     $app.querySelectorAll("[data-gwc]").forEach((b) => b.onclick = () => connectSheet(b.dataset.gwc));
     document.getElementById("incl").onclick = () => { prov.prices_include_tax = !prov.prices_include_tax; draw(); };
     document.getElementById("bk").onclick = () => go(3);
@@ -779,7 +778,7 @@ function renderOnboarding() {
       const online = live.length || accounts.stripe;
       if (pb) { const o = pb.o;
         prov.cutoff_hours = o.cut ?? prov.cutoff_hours; prov.buffer_min = bricks.buffer ? Math.min(120, o.buf || 10) : 0; prov.noshow_fee_pct = bricks.noshow ? (o.ns || 50) : 0;
-        prov.pay_policy = bricks.prepay ? "full" : bricks.deposit ? "deposit" : "venue"; if (bricks.deposit) prov.deposit_pct = Math.max(5, typeof o.dep === "number" && o.dep ? o.dep : 20);
+        if (!prov._payTouched) prov.pay_rules = ruleFromTemplate(o, bricks);
         const t = o.terms || [];
         prov.crm = { journeys: { thanks: !!bricks.thanks, rebook: !!bricks.rebook, birthday: !!bricks.birthday, winback: !!bricks.winback, package: !!bricks.pack },
           playbook: { id: pb.id, name: pb.name, icon: pb.icon, rebook_days: o.rebook || 0, todo: Object.keys(todos).filter((k) => todos[k] || (o.must || []).includes(k)), done: [], must: o.must || [],
@@ -787,8 +786,9 @@ function renderOnboarding() {
         const club = defaultClub({ ...prov }, o.club || "stamps");
         if (!bricks.club) Object.keys(club).forEach((k) => { if (club[k] && typeof club[k] === "object" && "on" in club[k] && k !== "gifts") club[k].on = false; });
         club.gifts = { ...(club.gifts || {}), on: !!bricks.gifts }; club.on = !!(bricks.club || bricks.gifts); prov.club = club; }
-      const { wa_mode, ...provCols } = prov;
-      const p = { ...provCols, pay_policy: online ? prov.pay_policy : "venue", payment_mode: online && prov.pay_policy !== "venue" ? "link" : "venue",
+      { const r = cleanRule(payRule({ ...prov, pay_rules: onbRule() })); prov.pay_rules = r; Object.assign(prov, policyOf(r)); }
+      const { wa_mode, _payTouched, _payInit, ...provCols } = prov;
+      const p = { ...provCols, pay_policy: online ? prov.pay_policy : "venue", payment_mode: online && (prov.pay_rules.options || []).some((o) => o === "full" || o === "deposit") ? "link" : "venue",
         upi_id: prov.upi_id || null, handle: DEMO ? "demo" : prov.handle };
       try {
         await api.saveSetup({ provider: p, services: draft.services, hours: draft.hours });
@@ -851,6 +851,8 @@ async function renderSetup(existing, isNew, seed, onDone) {
   let handleTouched = !!existing, nk = 1;
   const gcfg = await api.payConfig();
   prov.pay_policy = payPolicy(prov); prov.deposit_pct = prov.deposit_pct || 20; prov.noshow_fee_pct = prov.noshow_fee_pct || 0;
+  const prules = cleanRule(payRule(prov));
+  const hasUpfront = () => prules.options.some((o) => o === "full" || o === "deposit") || services.some((x) => x.pay_rules && x.pay_rules.options.some((o) => o === "full" || o === "deposit"));
   prov.gateway = prov.gateway || (prov.currency === "INR" ? "upi" : "stripe");
   const target = isNew ? $app : document.getElementById("panel");
   const draw = () => {
@@ -895,7 +897,8 @@ async function renderSetup(existing, isNew, seed, onDone) {
             <label class="f"><span>Where</span><select class="input" data-k="mode"><option value="venue" ${s.mode === "venue" ? "selected" : ""}>In person</option><option value="online" ${s.mode === "online" ? "selected" : ""}>Online</option><option value="home" ${s.mode === "home" ? "selected" : ""}>I go to the client</option></select></label>
             ${s.mode === "online" ? `<label class="f"><span>Video link</span><input class="input" data-k="meet_url" value="${esc(s.meet_url || "")}" placeholder="https://meet.google.com/…"></label>` : "<span></span>"}
           </div>
-          <div><span class="small" style="font-weight:600">Days</span>${dayChips(s.days, i)}</div></div>`).join("")}
+          <div><span class="small" style="font-weight:600">Days</span>${dayChips(s.days, i)}</div>
+          <button type="button" class="inv-where" data-spr="${i}">💳 ${s.pay_rules ? esc(ruleSummary(payRule(prov, s), prov.currency)) : "Payment: business default"} <span>›</span></button></div>`).join("")}
       </section>
       <section class="card stack">
         <h3>When you work</h3>
@@ -915,10 +918,8 @@ async function renderSetup(existing, isNew, seed, onDone) {
       </section>
       <section class="card stack">
         <h3>Getting paid</h3>
-        <p class="tiny faint">Asking for money upfront is the strongest protection against no-shows.</p>
-        <div class="seg"><button data-pp="venue" class="${prov.pay_policy === "venue" ? "on" : ""}">At the visit</button><button data-pp="deposit" class="${prov.pay_policy === "deposit" ? "on" : ""}">Deposit</button><button data-pp="full" class="${prov.pay_policy === "full" ? "on" : ""}">Pay in full</button></div>
-        ${prov.pay_policy === "deposit" ? `<div><span class="small" style="font-weight:600">Deposit</span><div class="chips" style="margin-top:6px">${[10, 20, 30, 50].map((x) => `<button class="chipb ${prov.deposit_pct === x ? "on" : ""}" data-dp="${x}">${x}%</button>`).join("")}</div></div>` : ""}
-        ${prov.pay_policy !== "venue" ? `<div><span class="small" style="font-weight:600">How clients pay</span>
+        ${payRulesHtml(prules, prov.currency)}
+        ${hasUpfront() ? `<div><span class="small" style="font-weight:600">How clients pay online</span>
           <div class="gwgrid" style="margin-top:6px">${[["stripe", "💳", "Cards & Apple Pay", "Stripe"], ["razorpay", "🇮🇳", "Razorpay", "UPI · cards · India"], ["upi", "📲", "UPI direct", "Your UPI ID · India"], ["link", "🔗", "My payment link", "Telr, PayPal, any"]]
             .map(([k, i, l, d]) => `<button class="gwb ${prov.gateway === k ? "on" : ""}" data-gw="${k}"><i>${i}</i><b>${l}</b><small>${d}</small></button>`).join("")}</div></div>
           ${prov.gateway === "stripe" ? `<p class="tiny ${gcfg.stripe ? "ok" : "faint"}">${gcfg.stripe ? "✓ Stripe is switched on. Payments confirm your slots automatically." : "Stripe switches on once Slot's Stripe keys are added on the server. Until then clients see your payment link, if you add one below."}</p>` : ""}
@@ -960,8 +961,8 @@ async function renderSetup(existing, isNew, seed, onDone) {
       if (hours.some((h) => h.weekday === wd)) hours = hours.filter((h) => h.weekday !== wd); else hours.push({ weekday:wd, start_time:"09:00", end_time:"17:00", svc:null }); draw(); });
     target.querySelectorAll("[data-hdel]").forEach((b) => b.onclick = () => { read(); hours.splice(+b.dataset.hdel, 1); draw(); });
     target.querySelectorAll("[data-hadd]").forEach((b) => b.onclick = () => { read(); hours.push({ weekday:+b.dataset.hadd, start_time:"17:00", end_time:"20:00", svc:null }); draw(); });
-    target.querySelectorAll("[data-pp]").forEach((b) => b.onclick = () => { read(); prov.pay_policy = b.dataset.pp; draw(); });
-    target.querySelectorAll("[data-dp]").forEach((b) => b.onclick = () => { read(); prov.deposit_pct = +b.dataset.dp; draw(); });
+    const pr = target.querySelector(".prules"); if (pr) bindPayRules(pr, prules, () => { read(); draw(); });
+    target.querySelectorAll("[data-spr]").forEach((b) => b.onclick = () => { read(); servicePaySheet(services[+b.dataset.spr], { ...prov, pay_rules: cleanRule(prules) }, () => draw()); });
     target.querySelectorAll("[data-nf]").forEach((b) => b.onclick = () => { read(); prov.noshow_fee_pct = +b.dataset.nf; draw(); });
     target.querySelectorAll("[data-gw]").forEach((b) => b.onclick = () => { read(); prov.gateway = b.dataset.gw; draw(); });
     const out = document.getElementById("out"); if (out) out.onclick = async () => { await api.signOut(); renderApp(); };
@@ -974,18 +975,20 @@ async function renderSetup(existing, isNew, seed, onDone) {
       if (!svcs.length) return toast("Add at least one service.");
       if (svcs.some((s) => !(s.duration_min >= 5) || s.price < 0 || !(s.sessions >= 1))) return toast("Check service minutes, price and sessions.");
       if (hours.some((h) => hhmmToMin(h.end_time) <= hhmmToMin(h.start_time))) return toast("Each time block must end after it starts.");
-      if (prov.pay_policy !== "venue") {
+      if (prules.options.includes("deposit") && !(prules.deposit.value > 0)) return toast("Set the deposit amount.");
+      prov.pay_rules = cleanRule(prules); Object.assign(prov, policyOf(prules));
+      if (hasUpfront()) {
         if (prov.gateway === "upi" && !/^[A-Za-z0-9._-]{2,64}@[A-Za-z0-9.-]{2,64}$/.test(prov.upi_id || "")) return toast("Add your UPI ID, like name@okhdfcbank.");
         if (prov.gateway === "link" && !/^https:\/\//.test(prov.payment_link || "")) return toast("Add your payment link (starting with https://).");
         if (["upi", "razorpay"].includes(prov.gateway) && prov.currency !== "INR") return toast("UPI and Razorpay work with rupee (INR) prices only.");
       }
-      prov.payment_mode = prov.pay_policy === "venue" ? "venue" : "link";
+      prov.payment_mode = hasUpfront() ? "link" : "venue";
       if (!prov.upi_id) prov.upi_id = null;
       const btn = e.currentTarget; btn.disabled = true; btn.textContent = "Saving…";
       try {
         const { id, created_at, ...pv } = prov;
         await api.saveSetup({ provider: pv, services: svcs.map((s) => ({ id: s.id, key: s.key, name: s.name.trim(), duration_min: Math.round(s.duration_min), price: s.price, sessions: Math.round(s.sessions), mode: s.mode || "venue", meet_url: s.meet_url || "",
-          kind: s.kind === "class" ? "class" : "appointment", capacity: s.kind === "class" ? Math.round(s.capacity || 2) : 1, lastminute_pct: Math.round(s.lastminute_pct || 0), lastminute_hours: Math.round(s.lastminute_hours || 3), days: svcDays(s.days) })),
+          kind: s.kind === "class" ? "class" : "appointment", capacity: s.kind === "class" ? Math.round(s.capacity || 2) : 1, lastminute_pct: Math.round(s.lastminute_pct || 0), lastminute_hours: Math.round(s.lastminute_hours || 3), days: svcDays(s.days), pay_rules: s.pay_rules || null })),
           hours: hours.map(({ weekday, start_time, end_time, svc }) => ({ weekday, start_time, end_time, svc: svc && svcs.some((s) => s.key === svc) ? svc : null })) });
         toast(isNew ? "Your link is live 🎉" : "Saved");
         if (isNew) renderLive(await api.myProvider()); else onDone && onDone();
@@ -993,6 +996,53 @@ async function renderSetup(existing, isNew, seed, onDone) {
     };
   };
   draw();
+}
+
+// ================= Payment rules editor (business default, onboarding, and per-service overrides) =================
+const RULE_SOON = [["💳", "Card on file", "Charged only if they don't show — no-show protection without asking for money upfront"], ["📆", "Instalments", "e.g. 30% to book, 40% at the trial, 30% on the day"], ["👥", "Split between players", "Each player pays their share of a court or pitch"]];
+const cleanRule = (r) => ({ options: r.options.slice(), deposit: { type: r.deposit.type, value: Number(r.deposit.value) || 0 }, full_discount_pct: Number(r.full_discount_pct) || 0 });
+const ruleSummary = (r, cur) => r.options.map((o) => o === "deposit" ? (r.deposit.type === "fixed" ? `${money(r.deposit.value, cur)} deposit` : `${r.deposit.value}% deposit`) : o === "full" && r.full_discount_pct ? `Pay now −${r.full_discount_pct}%` : PAY_OPTS[o].t).join(" · ");
+const ruleFromTemplate = (o, bricks) => (bricks ? bricks.prepay : o.dep === "full") ? { options: ["full", "deposit"], deposit: { type: "pct", value: 30 }, full_discount_pct: 0 }
+  : (bricks ? bricks.deposit : typeof o.dep === "number" && o.dep > 0) ? { options: ["deposit", "full"], deposit: { type: "pct", value: typeof o.dep === "number" && o.dep ? o.dep : 20 }, full_discount_pct: 5 }
+  : { options: ["visit", "full"], deposit: { type: "pct", value: 20 }, full_discount_pct: 5 };
+function payRulesHtml(r, cur) {
+  return `<div class="prules">
+    <p class="tiny faint">${t("Tick every way clients may pay. They choose when booking; the first one is pre-selected.")}</p>
+    <div class="pr-opts">${Object.entries(PAY_OPTS).map(([k, o]) => { const i = r.options.indexOf(k);
+      return `<button type="button" class="pr-opt ${i >= 0 ? "on" : ""}" data-po="${k}"><i>${o.i}</i><span><b>${t(o.t)}</b><small>${t({ visit: "Cash, card or UPI when they arrive", deposit: "Part now holds the slot; deposits are kept on a no-show", full: "Strongest protection against no-shows", after: "Tutors, home services: a polite receipt after the session" }[k])}</small></span><em>${i === 0 ? t("Default") : i > 0 ? "✓" : "+"}</em></button>`; }).join("")}</div>
+    ${r.options.length > 1 ? `<div class="chips" style="gap:6px"><span class="tiny faint" style="align-self:center">${t("Pre-select:")}</span>${r.options.map((o, i) => `<button type="button" class="chipb ${i === 0 ? "on" : ""}" data-pfirst="${o}">${esc(t(PAY_OPTS[o].t))}</button>`).join("")}</div>` : ""}
+    ${r.options.includes("deposit") ? `<div class="pr-sub"><span class="small" style="font-weight:600">${t("Deposit")}</span>
+      <div class="seg" style="margin-top:6px"><button type="button" data-pdt="pct" class="${r.deposit.type === "pct" ? "on" : ""}">${t("% of the price")}</button><button type="button" data-pdt="fixed" class="${r.deposit.type === "fixed" ? "on" : ""}">${t("Fixed amount")}</button></div>
+      ${r.deposit.type === "pct" ? `<div class="chips" style="margin-top:8px">${[10, 20, 25, 30, 50].map((x) => `<button type="button" class="chipb ${r.deposit.value === x ? "on" : ""}" data-pdv="${x}">${x}%</button>`).join("")}</div>`
+        : `<label class="f" style="margin-top:8px"><span>${t("Amount")} (${esc(cur)})</span><input class="input" id="pdfix" type="number" min="1" inputmode="decimal" value="${r.deposit.value || ""}" placeholder="100"></label>`}</div>` : ""}
+    ${r.options.includes("full") ? `<div class="pr-sub"><span class="small" style="font-weight:600">${t("Saving for paying now")}</span>
+      <div class="chips" style="margin-top:6px">${[0, 5, 10, 15].map((x) => `<button type="button" class="chipb ${r.full_discount_pct === x ? "on" : ""}" data-pfd="${x}">${x ? x + "%" : t("None")}</button>`).join("")}</div>
+      <p class="tiny faint" style="margin-top:6px">${t("A small saving turns most clients into prepaid clients — and prepaid clients almost never miss.")}</p></div>` : ""}
+    <div class="pr-soon"><span class="tiny faint" style="font-weight:700;letter-spacing:.04em">${t("COMING WITH CARD PAYMENTS")}</span>${RULE_SOON.map(([i, a, b]) => `<div class="pr-opt soon"><i>${i}</i><span><b>${t(a)}</b><small>${t(b)}</small></span><em>${t("Soon")}</em></div>`).join("")}</div>
+  </div>`;
+}
+function bindPayRules(root, r, redraw) {
+  root.querySelectorAll("[data-po]").forEach((b) => b.onclick = () => { const k = b.dataset.po, i = r.options.indexOf(k);
+    if (i >= 0) { if (r.options.length === 1) return toast(t("Keep at least one way to pay.")); r.options.splice(i, 1); } else r.options.push(k); redraw(); });
+  root.querySelectorAll("[data-pfirst]").forEach((b) => b.onclick = () => { r.options = [b.dataset.pfirst, ...r.options.filter((o) => o !== b.dataset.pfirst)]; redraw(); });
+  root.querySelectorAll("[data-pdt]").forEach((b) => b.onclick = () => { r.deposit = { type: b.dataset.pdt, value: b.dataset.pdt === "pct" ? 20 : 100 }; redraw(); });
+  root.querySelectorAll("[data-pdv]").forEach((b) => b.onclick = () => { r.deposit.value = +b.dataset.pdv; redraw(); });
+  const fx = root.querySelector("#pdfix"); if (fx) fx.oninput = () => { r.deposit.value = Math.max(0, Number(fx.value) || 0); };
+  root.querySelectorAll("[data-pfd]").forEach((b) => b.onclick = () => { r.full_discount_pct = +b.dataset.pfd; redraw(); });
+}
+// One service with its own rules (bridal: 50% deposit; classes: pay in full).
+function servicePaySheet(svc, prov, onDone) {
+  const base = payRule(prov), r = cleanRule(payRule(prov, svc)); let own = !!svc.pay_rules;
+  const m = sheet("", { onClose: () => onDone && onDone() });
+  const paint = () => { m.el.querySelector(".stack").innerHTML = `<h3>💳 ${esc(svc.name || t("This service"))}</h3>
+    <div class="seg"><button type="button" data-own="0" class="${own ? "" : "on"}">${t("Business default")}</button><button type="button" data-own="1" class="${own ? "on" : ""}">${t("Its own rules")}</button></div>
+    ${own ? payRulesHtml(r, prov.currency) : `<p class="small muted">${esc(ruleSummary(base, prov.currency))}</p>`}
+    <button class="btn block" id="spok">${t("Done")}</button>`;
+    m.el.querySelectorAll("[data-own]").forEach((b) => b.onclick = () => { own = b.dataset.own === "1"; paint(); });
+    if (own) bindPayRules(m.el, r, paint);
+    m.el.querySelector("#spok").onclick = () => { if (own && r.options.includes("deposit") && !(r.deposit.value > 0)) return toast(t("Set the deposit amount."));
+      svc.pay_rules = own ? cleanRule(r) : null; m.close(); }; };
+  paint();
 }
 
 // ================= Team & rooms: people who take bookings, their roles, services, hours; rooms and chairs =================
